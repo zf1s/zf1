@@ -112,7 +112,9 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          ini-values: display_errors=off, log_errors=on
+          # the default session.save_path is not readable for the runner user,
+          # so tests failed at random whenever php ran the session garbage collection
+          ini-values: display_errors=off, log_errors=on, session.save_path=/tmp
           tools: cs2pr
           extensions: :xdebug, ctype, dom, gd, iconv, ldap, mbstring, reflection, session, simplexml, soap, spl, xml, zlib, memcache, pdo_sqlite, bcmath
         env:
