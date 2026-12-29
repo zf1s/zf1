@@ -128,4 +128,38 @@ class Zend_Crypt_MathTest extends PHPUnit_Framework_TestCase
             $this->fail('The random number generator failed the Monte Carlo test');
         }
     }
+
+    public function testRandIsNotReproducibleFromTheMtRandSeed()
+    {
+        if (!extension_loaded('bcmath') && !extension_loaded('gmp')) {
+            $this->markTestSkipped('Neither bcmath nor gmp is loaded');
+        }
+
+        $math    = new Zend_Crypt_Math();
+        $maximum = str_repeat('9', 40);
+
+        mt_srand(1);
+        $first = $math->rand('2', $maximum);
+        mt_srand(1);
+        $second = $math->rand('2', $maximum);
+
+        $this->assertRegExp('/^\d{39}$/', $first);
+        $this->assertRegExp('/^\d{39}$/', $second);
+        $this->assertNotSame($first, $second);
+    }
+
+    public function testRandWithSmallMaximumStaysInRange()
+    {
+        if (!extension_loaded('bcmath') && !extension_loaded('gmp')) {
+            $this->markTestSkipped('Neither bcmath nor gmp is loaded');
+        }
+
+        $math = new Zend_Crypt_Math();
+        $seen = array();
+        for ($i = 0; $i < 500; $i++) {
+            $seen[$math->rand('5', '8')] = true;
+        }
+        ksort($seen);
+        $this->assertSame(array(5, 6, 7), array_keys($seen));
+    }
 }

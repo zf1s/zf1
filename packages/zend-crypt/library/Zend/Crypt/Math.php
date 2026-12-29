@@ -35,10 +35,8 @@ class Zend_Crypt_Math extends Zend_Crypt_Math_BigInteger
 {
 
     /**
-     * Generate a pseudorandom number within the given range.
-     * Will attempt to read from a systems RNG if it exists or else utilises
-     * a simple random character to maximum length process. Simplicity
-     * is a factor better left for development...
+     * Generate a cryptographically secure random number below the given maximum.
+     * It has one digit less than $maximum, $minimum is only considered if $maximum is less than 1000.
      *
      * @param string|int $minimum
      * @param string|int $maximum
@@ -47,14 +45,14 @@ class Zend_Crypt_Math extends Zend_Crypt_Math_BigInteger
     public function rand($minimum, $maximum)
     {
         if (strlen($maximum) < 4) {
-            return mt_rand($minimum, $maximum - 1);
+            return random_int($minimum, $maximum - 1);
         }
         $rand = '';
         $i2 = strlen($maximum) - 1;
         for ($i = 1; $i < $i2; $i++) {
-            $rand .= mt_rand(0, 9);
+            $rand .= random_int(0, 9);
         }
-        $rand .= mt_rand(0, 9);
+        $rand .= random_int(0, 9);
         return $rand;
     }
 
