@@ -657,6 +657,10 @@ class Zend_Soap_ServerTest extends PHPUnit_Framework_TestCase
         $this->assertTrue($server->getReturnResponse());
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
     public function testGetLastResponse()
     {
         if (headers_sent()) {
@@ -705,6 +709,10 @@ class Zend_Soap_ServerTest extends PHPUnit_Framework_TestCase
         $this->assertEquals($expectedResponse, $server->getLastResponse());
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
     public function testHandle()
     {
         if (headers_sent()) {
