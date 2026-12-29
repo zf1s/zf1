@@ -657,22 +657,89 @@ class Zend_Session_SaveHandler_DbTableTest extends PHPUnit_Framework_TestCase
         $this->_db->query('DROP TABLE Sessions');
     }
 
-    public function testValidateId()
+    public function testIsKnownSessionId()
     {
         $this->_usedSaveHandlers[] =
             $saveHandler = new Zend_Session_SaveHandler_DbTable($this->_saveHandlerTableConfig);
         $saveHandler->open('/save/path', 'PHPSESSID');
 
-        $this->assertFalse($saveHandler->validateId('unknown'));
+        $this->assertFalse($saveHandler->isKnownSessionId('unknown'));
 
         $saveHandler->write('known', 'foo|s:3:"bar";');
-        $this->assertTrue($saveHandler->validateId('known'));
+        $this->assertTrue($saveHandler->isKnownSessionId('known'));
 
         $saveHandler->write('withoutData', '');
-        $this->assertTrue($saveHandler->validateId('withoutData'));
+        $this->assertTrue($saveHandler->isKnownSessionId('withoutData'));
 
+        // an expired session is removed, as when it is read
         $this->_db->update('sessions', array('modified' => time() - 10, 'lifetime' => 5), "id = 'known'");
-        $this->assertFalse($saveHandler->validateId('known'));
+        $this->assertFalse($saveHandler->isKnownSessionId('known'));
+        $this->assertSame(array('withoutData'), $this->_db->fetchCol('SELECT id FROM sessions'));
+    }
+
+    public function testDestroyReportsOnlyFailedDeleteAsFailure()
+    {
+        $saveHandler = $this->getMockBuilder('Zend_Session_SaveHandler_DbTable')
+            ->setConstructorArgs(array($this->_saveHandlerTableConfig))
+            ->setMethods(array('delete'))
+            ->getMock();
+        $saveHandler->expects($this->exactly(2))->method('delete')->will($this->onConsecutiveCalls(0, false));
+
+        $this->assertTrue($saveHandler->destroy('id'));
+        $this->assertFalse($saveHandler->destroy('id'));
+    }
+
+    /**
+     * Such a subclass may store sessions in a different way, isKnownSessionId() of DbTable would not find them
+     */
+    public function testSessionIdsOfSubclassWithOwnReadAreNotValidated()
+    {
+        $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter(
+            new Zend_Session_SaveHandler_DbTableTest_HashedIds($this->_saveHandlerTableConfig)
+        );
+        $adapter->open('/save/path', 'PHPSESSID');
+        $adapter->write('known', 'foo|s:3:"bar";');
+
+        $this->assertSame('foo|s:3:"bar";', $adapter->read('known'));
+        $this->assertTrue($adapter->validateId('known'));
+        $this->assertFalse($adapter->validateId($adapter->create_sid()));
+    }
+
+    public function testSessionIdsOfSubclassWithOwnReadAndIsKnownSessionIdAreValidated()
+    {
+        $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter(
+            new Zend_Session_SaveHandler_DbTableTest_HashedIdsStrictMode($this->_saveHandlerTableConfig)
+        );
+        $adapter->open('/save/path', 'PHPSESSID');
+        $adapter->write('known', 'foo|s:3:"bar";');
+
+        $this->assertTrue($adapter->validateId('known'));
+        $this->assertFalse($adapter->validateId('unknown'));
+
+        // the inherited isKnownSessionId() does not fit to another read()
+        $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter(
+            new Zend_Session_SaveHandler_DbTableTest_PrefixedHashedIds($this->_saveHandlerTableConfig)
+        );
+        $adapter->open('/save/path', 'PHPSESSID');
+        $adapter->write('prefixed', 'foo|s:3:"bar";');
+        $this->assertTrue($adapter->validateId('prefixed'));
+    }
+
+    /**
+     * On the first request there is no row yet which session_regenerate_id(true) could delete
+     *
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function testSessionIdCanBeRegeneratedBeforeTheSessionIsStored()
+    {
+        $this->_startNativeSession('');
+        $_SESSION['foo'] = 'bar';
+        $this->assertTrue(session_regenerate_id(true));
+        $id = session_id();
+        session_write_close();
+
+        $this->assertSame(array($id => 'foo|s:3:"bar";'), $this->_db->fetchPairs('SELECT id, data FROM sessions'));
     }
 
     /**
@@ -725,6 +792,38 @@ class Zend_Session_SaveHandler_DbTableTest extends PHPUnit_Framework_TestCase
      * @runInSeparateProcess
      * @preserveGlobalState disabled
      */
+    public function testDatabaseExceptionIsNotReplacedInStrictMode()
+    {
+        ini_set('session.use_strict_mode', '1');
+        $this->_startNativeSession('');
+        $id = session_id();
+        session_write_close();
+
+        $this->_db->query('ALTER TABLE sessions RENAME TO sessions_unavailable');
+        try {
+            @session_start();
+            $this->fail('An expected Zend_Db_Statement_Exception has not been raised');
+        } catch (Zend_Db_Statement_Exception $e) {
+            $this->assertContains('no such table', $e->getMessage());
+        }
+        $this->_db->query('ALTER TABLE sessions_unavailable RENAME TO sessions');
+
+        // the exception is thrown only once
+        session_id($id);
+        $this->assertTrue(session_start());
+        $this->assertSame($id, session_id());
+
+        // generating an id does not need the database
+        $this->_db->query('ALTER TABLE sessions RENAME TO sessions_unavailable');
+        $this->assertInternalType('string', session_create_id());
+        $this->_db->query('ALTER TABLE sessions_unavailable RENAME TO sessions');
+        session_write_close();
+    }
+
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
     public function testUnknownSessionIdsAreAcceptedWithoutStrictMode()
     {
         ini_set('session.use_strict_mode', '0');
@@ -742,8 +841,45 @@ class Zend_Session_SaveHandler_DbTableTest extends PHPUnit_Framework_TestCase
         $this->_usedSaveHandlers[] =
             $saveHandler = new Zend_Session_SaveHandler_DbTable($this->_saveHandlerTableConfig);
         Zend_Session::setSaveHandler($saveHandler);
-        session_id($id);
+        if ($id !== '') {
+            session_id($id);
+        }
         $this->assertTrue(session_start());
+    }
+}
+
+class Zend_Session_SaveHandler_DbTableTest_HashedIds extends Zend_Session_SaveHandler_DbTable
+{
+    public function read($id)
+    {
+        return parent::read(md5($id));
+    }
+
+    public function write($id, $data)
+    {
+        return parent::write(md5($id), $data);
+    }
+}
+
+class Zend_Session_SaveHandler_DbTableTest_HashedIdsStrictMode extends Zend_Session_SaveHandler_DbTableTest_HashedIds
+{
+    public function isKnownSessionId($id)
+    {
+        return parent::isKnownSessionId(md5($id));
+    }
+}
+
+class Zend_Session_SaveHandler_DbTableTest_PrefixedHashedIds
+    extends Zend_Session_SaveHandler_DbTableTest_HashedIdsStrictMode
+{
+    public function read($id)
+    {
+        return parent::read('prefix' . $id);
+    }
+
+    public function write($id, $data)
+    {
+        return parent::write('prefix' . $id, $data);
     }
 }
 

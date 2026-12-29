@@ -272,11 +272,10 @@ class Zend_Session extends Zend_Session_Abstract
             return;
         }
 
-        // The adapter is needed
-        // - as of php 8.4, passing the callbacks one by one is deprecated
-        // - for save handlers with validateId(), session.use_strict_mode has no effect with the callbacks.
-        //   Not on php 7.1 and 7.2: due to a php bug session_create_id() takes ids that do not exist yet for collisions
-        if (PHP_VERSION_ID >= 80400 || (PHP_VERSION_ID >= 70300 && method_exists($saveHandler, 'validateId'))) {
+        // As of php 8.4 passing the callbacks one by one is deprecated.
+        // Before, session.use_strict_mode has no effect with these callbacks, none of them tells which ids exist.
+        // Not on php 7.1 and 7.2: due to a php bug session_create_id() takes ids that do not exist yet for collisions.
+        if (PHP_VERSION_ID >= 70300) {
             // false: the callback form does not register session_write_close() on shutdown either
             $result = session_set_save_handler(new Zend_Session_SaveHandler_SessionHandlerAdapter($saveHandler), false);
         } else {

@@ -79,25 +79,28 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest extends PHPUnit_Framewo
 
     public function testValidateIdAsksTheSaveHandlerIfItCanTell()
     {
-        $handler = new Zend_Session_SaveHandler_SessionHandlerAdapterTest_ValidatingHandler();
+        $handler = new Zend_Session_SaveHandler_SessionHandlerAdapterTest_StrictModeHandler();
         $handler->data['known'] = '';
         $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter($handler);
+        $adapter->open('/save/path', 'PHPSESSID');
 
         $this->assertTrue($adapter->validateId('known'));
         $this->assertFalse($adapter->validateId('unknown'));
-        $this->assertFalse($adapter->validateId($adapter->create_sid()));
-        $this->assertSame(array(), $handler->calls);
+
+        // collision with an existing session
+        $id = $adapter->create_sid();
+        $handler->data[$id] = '';
+        $this->assertTrue($adapter->validateId($id));
     }
 
-    public function testInheritedValidateIdIsNotUsedIfOnlyReadIsOverridden()
+    public function testValidateIdOfTheSaveHandlerIsNotUsed()
     {
         $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter(
-            new Zend_Session_SaveHandler_SessionHandlerAdapterTest_HashingHandler()
+            new Zend_Session_SaveHandler_SessionHandlerAdapterTest_OwnValidateId()
         );
-        $adapter->write('known', 'foo|s:3:"bar";');
+        $adapter->open('/save/path', 'PHPSESSID');
 
-        $this->assertSame('foo|s:3:"bar";', $adapter->read('known'));
-        $this->assertTrue($adapter->validateId('known'));
+        $this->assertTrue($adapter->validateId('unknown'));
         $this->assertFalse($adapter->validateId($adapter->create_sid()));
     }
 
@@ -113,8 +116,8 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest extends PHPUnit_Framewo
     }
 
     /**
-     * Same assertions on all php versions: below 8.4 Zend_Session::setSaveHandler() registers
-     * the callbacks, on 8.4+ the adapter.
+     * Same assertions on all php versions: below 7.3 Zend_Session::setSaveHandler() registers
+     * the callbacks, on 7.3+ the adapter.
      *
      * @runInSeparateProcess
      * @preserveGlobalState disabled
@@ -148,6 +151,37 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest extends PHPUnit_Framewo
         $this->assertTrue(session_start());
         $this->assertSame($regeneratedId, session_id());
         $this->assertSame('bar', $_SESSION['foo']);
+        session_write_close();
+    }
+
+    /**
+     * php replaces only the callbacks it gets, validateId() of the adapter stays registered
+     *
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function testReplacedSaveHandlerIsNotAskedForSessionIds()
+    {
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_cookies', '0');
+        Zend_Session::$_unitTestEnabled = false;
+        Zend_Session::setSaveHandler(new Zend_Session_SaveHandler_SessionHandlerAdapterTest_StrictModeHandler());
+        $handler = new Zend_Session_SaveHandler_SessionHandlerAdapterTest_ArrayHandler();
+        $handler->data['known'] = 'foo|s:3:"bar";';
+        // passing the callbacks one by one is deprecated as of php 8.4
+        @session_set_save_handler(
+            array($handler, 'open'),
+            array($handler, 'close'),
+            array($handler, 'read'),
+            array($handler, 'write'),
+            array($handler, 'destroy'),
+            array($handler, 'gc')
+        );
+
+        session_id('known');
+        $this->assertTrue(session_start());
+        $this->assertSame('known', session_id());
+        $this->assertSame(array('foo' => 'bar'), $_SESSION);
         session_write_close();
     }
 
@@ -226,28 +260,27 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest_ArrayHandler implements
 /**
  * Save handler that knows which sessions exist
  */
-class Zend_Session_SaveHandler_SessionHandlerAdapterTest_ValidatingHandler
+class Zend_Session_SaveHandler_SessionHandlerAdapterTest_StrictModeHandler
     extends Zend_Session_SaveHandler_SessionHandlerAdapterTest_ArrayHandler
+    implements Zend_Session_SaveHandler_StrictModeInterface
 {
-    public function validateId($id)
+    /**
+     * @return int not a bool on purpose, php would take 0 for success
+     */
+    public function isKnownSessionId($id)
     {
-        return isset($this->data[$id]);
+        return (int) isset($this->data[$id]);
     }
 }
 
 /**
- * Save handler storing sessions with hashed ids, does not know about validateId()
+ * Save handler without Zend_Session_SaveHandler_StrictModeInterface, php 8.6 has such a method in SessionHandler
  */
-class Zend_Session_SaveHandler_SessionHandlerAdapterTest_HashingHandler
-    extends Zend_Session_SaveHandler_SessionHandlerAdapterTest_ValidatingHandler
+class Zend_Session_SaveHandler_SessionHandlerAdapterTest_OwnValidateId
+    extends Zend_Session_SaveHandler_SessionHandlerAdapterTest_ArrayHandler
 {
-    public function read($id)
+    public function validateId($id)
     {
-        return parent::read(md5($id));
-    }
-
-    public function write($id, $data)
-    {
-        return parent::write(md5($id), $data);
+        return false;
     }
 }

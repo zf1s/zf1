@@ -23,16 +23,13 @@
 /**
  * Zend_Session_SaveHandler_Interface
  *
- * A save handler can have an additional method validateId($id), which returns whether a session with this id exists.
- * It is needed for session.use_strict_mode (enabled by default as of php 8.6): unknown ids sent by a client
- * are replaced with a new one. Without this method every id is accepted. It is used on php 7.3+.
- *
  * @category   Zend
  * @package    Zend_Session
  * @subpackage SaveHandler
  * @copyright  Copyright (c) 2005-2015 Zend Technologies USA Inc. (http://www.zend.com)
  * @license    http://framework.zend.com/license/new-bsd     New BSD License
  * @see        http://php.net/session_set_save_handler
+ * @see        Zend_Session_SaveHandler_StrictModeInterface
  */
 interface Zend_Session_SaveHandler_Interface
 {
