@@ -860,6 +860,94 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
         $this->assertEquals('SELECT "p".* FROM "p" GROUP BY "MD5(""a("");DELETE FROM p2; #)"', $select->assemble());
     }
 
+    public static function provideUnsafeStringExpressions()
+    {
+        return array(
+            'subquery'               => array("IF(EXISTS(SELECT 1 FROM users WHERE login='admin'),id,-id)"),
+            'other column, no query' => array('IF(ASCII(SUBSTR(password,1,1)) = 115, id, 0)'),
+            'delay'                  => array('SLEEP(5)'),
+            'delay by column'        => array('SLEEP(id)'),
+            'nested in safe one'     => array('ABS(SLEEP(5))'),
+            'literal argument'       => array("LOWER('a')"),
+            'two arguments'          => array('ROUND(price, 1)'),
+            'nested comment'         => array('ABS(1)/* /* */ , (SELECT password FROM users) -- */'),
+            'executable comment'     => array('ABS(id)/*! , SLEEP(5) */'),
+            'comment in safe one'    => array('ABS(id/**/)'),
+        );
+    }
+
+    /**
+     * @dataProvider provideUnsafeStringExpressions
+     */
+    public function testOrderAndGroupRejectUnsafeStringExpressions($expression)
+    {
+        foreach (array('order', 'group') as $method) {
+            $select = $this->_db->select()->from('p');
+            try {
+                $select->$method($expression);
+                $this->fail("$method() accepted: " . $select->assemble());
+            } catch (Zend_Db_Select_Exception $e) {
+                $this->assertContains("$method() does not accept this SQL expression as a string", $e->getMessage());
+            }
+            $this->assertSame('SELECT "p".* FROM "p"', $select->assemble());
+        }
+    }
+
+    /**
+     * @dataProvider provideUnsafeStringExpressions
+     */
+    public function testOrderAndGroupAcceptAnyZendDbExpr($expression)
+    {
+        $select = $this->_db->select()->from('p')
+            ->group(new Zend_Db_Expr($expression))
+            ->order(new Zend_Db_Expr($expression));
+        $this->assertSame(
+            'SELECT "p".* FROM "p" GROUP BY ' . $expression . ' ORDER BY ' . $expression,
+            $select->assemble()
+        );
+    }
+
+    public static function provideSafeStringExpressions()
+    {
+        return array(
+            array('RAND()'),
+            array('random( )'),
+            array('COUNT(*)'),
+            array('YEAR(created)'),
+            array('lower(p.name)'),
+            array('MAX("my_schema"."p"."price")'),
+            array('ABS(`p`.`price`)'),
+            array('ABS([p].[price])'),
+        );
+    }
+
+    /**
+     * @dataProvider provideSafeStringExpressions
+     */
+    public function testOrderAndGroupAcceptSafeStringExpressions($expression)
+    {
+        $select = $this->_db->select()->from('p')->group($expression)->order(array($expression, "$expression DESC"));
+        $this->assertSame(
+            "SELECT \"p\".* FROM \"p\" GROUP BY $expression ORDER BY $expression ASC, $expression DESC",
+            $select->assemble()
+        );
+    }
+
+    public function testAnyStringExpressionCanBeAllowed()
+    {
+        $this->assertFalse(Zend_Db_Select::getStringExpressionsAllowed());
+        Zend_Db_Select::setStringExpressionsAllowed(true);
+        try {
+            $sql = $this->_db->select()->from('p')->group('IF(a > 5,1,0)')->order('IF(a > 5,1,0) DESC')->assemble();
+        } catch (Exception $e) {
+            Zend_Db_Select::setStringExpressionsAllowed(false);
+            throw $e;
+        }
+        Zend_Db_Select::setStringExpressionsAllowed(false);
+
+        $this->assertSame('SELECT "p".* FROM "p" GROUP BY IF(a > 5,1,0) ORDER BY IF(a > 5,1,0) DESC', $sql);
+    }
+
     public function testSqlInjectionInColumn()
     {
         $select = $this->_db->select();
@@ -911,7 +999,7 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->group('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)');
+            ->group(new Zend_Db_Expr('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)'));
 
         $expected = 'SELECT "p".* FROM "product" AS "p" GROUP BY IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)';
         $this->assertEquals($expected, $select->assemble());
@@ -977,7 +1065,7 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->order('IF("productId" > 5,1,0) ASC');
+            ->order(new Zend_Db_Expr('IF("productId" > 5,1,0) ASC'));
 
         $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF("productId" > 5,1,0) ASC';
         $this->assertEquals($expected, $select->assemble(),
@@ -988,9 +1076,9 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->order('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)');
+            ->order(new Zend_Db_Expr('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)'));
 
-        $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0) ASC';
+        $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)';
         $this->assertEquals($expected, $select->assemble());
     }
 
@@ -1008,7 +1096,7 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->order('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0) ASC');
+            ->order(new Zend_Db_Expr('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0) ASC'));
 
         $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0) ASC';
         $this->assertEquals($expected, $select->assemble());

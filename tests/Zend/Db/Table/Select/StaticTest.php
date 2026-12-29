@@ -758,7 +758,7 @@ class Zend_Db_Table_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->order('IF("productId" > 5,1,0) ASC');
+            ->order(new Zend_Db_Expr('IF("productId" > 5,1,0) ASC'));
 
         $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF("productId" > 5,1,0) ASC';
         $this->assertEquals($expected, $select->assemble(),
