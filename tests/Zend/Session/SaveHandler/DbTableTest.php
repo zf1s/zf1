@@ -656,6 +656,95 @@ class Zend_Session_SaveHandler_DbTableTest extends PHPUnit_Framework_TestCase
     {
         $this->_db->query('DROP TABLE Sessions');
     }
+
+    public function testValidateId()
+    {
+        $this->_usedSaveHandlers[] =
+            $saveHandler = new Zend_Session_SaveHandler_DbTable($this->_saveHandlerTableConfig);
+        $saveHandler->open('/save/path', 'PHPSESSID');
+
+        $this->assertFalse($saveHandler->validateId('unknown'));
+
+        $saveHandler->write('known', 'foo|s:3:"bar";');
+        $this->assertTrue($saveHandler->validateId('known'));
+
+        $saveHandler->write('withoutData', '');
+        $this->assertTrue($saveHandler->validateId('withoutData'));
+
+        $this->_db->update('sessions', array('modified' => time() - 10, 'lifetime' => 5), "id = 'known'");
+        $this->assertFalse($saveHandler->validateId('known'));
+    }
+
+    /**
+     * On php 7.1 and 7.2 session.use_strict_mode has no effect with a save handler, see Zend_Session::setSaveHandler()
+     *
+     * @requires PHP 7.3.0
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function testStrictModeReplacesUnknownSessionIds()
+    {
+        ini_set('session.use_strict_mode', '1');
+        $this->_startNativeSession('unknownId');
+        $id = session_id();
+        $this->assertNotSame('unknownId', $id);
+        session_write_close();
+
+        // the new session is known from now on, also without any data
+        for ($i = 0; $i < 2; $i++) {
+            session_start();
+            $this->assertSame($id, session_id());
+            session_write_close();
+        }
+        $this->assertSame(array($id), $this->_db->fetchCol('SELECT id FROM sessions'));
+
+        // new ids are not mistaken for collisions
+        session_start();
+        $_SESSION['foo'] = 'bar';
+        $this->assertInternalType('string', session_create_id());
+        $this->assertTrue(session_regenerate_id(true));
+        $regeneratedId = session_id();
+        $this->assertNotSame($id, $regeneratedId);
+        session_write_close();
+
+        session_start();
+        $this->assertSame($regeneratedId, session_id());
+        $this->assertSame(array('foo' => 'bar'), $_SESSION);
+        session_write_close();
+        $this->assertSame(array($regeneratedId), $this->_db->fetchCol('SELECT id FROM sessions'));
+
+        // an expired id is not used again
+        $this->_db->update('sessions', array('modified' => time() - 10, 'lifetime' => 5));
+        session_start();
+        $this->assertNotSame($regeneratedId, session_id());
+        $this->assertSame(array(), $_SESSION);
+        session_write_close();
+    }
+
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function testUnknownSessionIdsAreAcceptedWithoutStrictMode()
+    {
+        ini_set('session.use_strict_mode', '0');
+        $this->_startNativeSession('unknownId');
+        $this->assertSame('unknownId', session_id());
+        session_write_close();
+        $this->assertSame(array('unknownId'), $this->_db->fetchCol('SELECT id FROM sessions'));
+    }
+
+    protected function _startNativeSession($id)
+    {
+        ini_set('session.use_cookies', '0');
+        ini_set('session.gc_probability', '0');
+        Zend_Session::$_unitTestEnabled = false;
+        $this->_usedSaveHandlers[] =
+            $saveHandler = new Zend_Session_SaveHandler_DbTable($this->_saveHandlerTableConfig);
+        Zend_Session::setSaveHandler($saveHandler);
+        session_id($id);
+        $this->assertTrue(session_start());
+    }
 }
 
 /**

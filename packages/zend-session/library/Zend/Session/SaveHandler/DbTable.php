@@ -330,6 +330,21 @@ class Zend_Session_SaveHandler_DbTable
     }
 
     /**
+     * Whether a session with this id is stored and not expired, also if it has no data
+     *
+     * Called by php through Zend_Session_SaveHandler_SessionHandlerAdapter, mostly with session.use_strict_mode enabled
+     *
+     * @param string $id
+     * @return boolean
+     */
+    public function validateId($id)
+    {
+        $rows = call_user_func_array(array(&$this, 'find'), $this->_getPrimary($id));
+
+        return count($rows) > 0 && $this->_getExpirationTime($rows->current()) > time();
+    }
+
+    /**
      * Write session data
      *
      * @param string $id

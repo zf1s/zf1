@@ -77,6 +77,30 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest extends PHPUnit_Framewo
         $this->assertTrue($adapter->validateId($id));
     }
 
+    public function testValidateIdAsksTheSaveHandlerIfItCanTell()
+    {
+        $handler = new Zend_Session_SaveHandler_SessionHandlerAdapterTest_ValidatingHandler();
+        $handler->data['known'] = '';
+        $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter($handler);
+
+        $this->assertTrue($adapter->validateId('known'));
+        $this->assertFalse($adapter->validateId('unknown'));
+        $this->assertFalse($adapter->validateId($adapter->create_sid()));
+        $this->assertSame(array(), $handler->calls);
+    }
+
+    public function testInheritedValidateIdIsNotUsedIfOnlyReadIsOverridden()
+    {
+        $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter(
+            new Zend_Session_SaveHandler_SessionHandlerAdapterTest_HashingHandler()
+        );
+        $adapter->write('known', 'foo|s:3:"bar";');
+
+        $this->assertSame('foo|s:3:"bar";', $adapter->read('known'));
+        $this->assertTrue($adapter->validateId('known'));
+        $this->assertFalse($adapter->validateId($adapter->create_sid()));
+    }
+
     public function testValidateIdAcceptsCreatedIdOnceItWasRead()
     {
         $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter(
@@ -196,5 +220,34 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest_ArrayHandler implements
     {
         $this->calls[] = array(__FUNCTION__, func_get_args());
         return 0;
+    }
+}
+
+/**
+ * Save handler that knows which sessions exist
+ */
+class Zend_Session_SaveHandler_SessionHandlerAdapterTest_ValidatingHandler
+    extends Zend_Session_SaveHandler_SessionHandlerAdapterTest_ArrayHandler
+{
+    public function validateId($id)
+    {
+        return isset($this->data[$id]);
+    }
+}
+
+/**
+ * Save handler storing sessions with hashed ids, does not know about validateId()
+ */
+class Zend_Session_SaveHandler_SessionHandlerAdapterTest_HashingHandler
+    extends Zend_Session_SaveHandler_SessionHandlerAdapterTest_ValidatingHandler
+{
+    public function read($id)
+    {
+        return parent::read(md5($id));
+    }
+
+    public function write($id, $data)
+    {
+        return parent::write(md5($id), $data);
     }
 }
