@@ -594,6 +594,47 @@ class Zend_Date_DateObjectTest extends PHPUnit_Framework_TestCase
         $this->assertSame('20050131', $date->date('Ymd', $date->mktime(0, 0, 0,  2,  0, 2005)));
     }
 
+    public static function provideHugeYears()
+    {
+        // year, month, day, timestamp in UTC
+        return array(
+            'last year of a 400 year cycle'  => array(2369, 12, 31, 12622694400),
+            'first year of a 400 year cycle' => array(2370, 1, 1, 12622780800),
+            'leap day'                       => array(2400, 2, 29, 13574563200),
+            '8 digits'                       => array(99999999, 3, 1, 3155633006342400),
+            '10 digits'                      => array(9999999999, 3, 1, 315569457806342400),
+            '4 year cycles'                  => array(1581, 3, 1, -12269664000),
+            'negative, 8 digits'             => array(-99999999, 3, 1, -3155822130672000),
+        );
+    }
+
+    /**
+     * Years were counted one by one, 8 digits took seconds and 10 digits minutes
+     *
+     * @dataProvider provideHugeYears
+     */
+    public function testHugeYears($year, $month, $day, $timestamp)
+    {
+        $date = new Zend_Date_DateObjectTestHelper(0);
+        $this->assertEquals($timestamp, $date->mktime(0, 0, 0, $month, $day, $year, true), '', 0);
+
+        $parts = $date->getDateParts($timestamp);
+        $this->assertEquals(array($year, $month, $day), array($parts['year'], $parts['mon'], $parts['mday']), '', 0);
+    }
+
+    public function testTimestampOutOfRangeThrowsException()
+    {
+        foreach (array(str_repeat('9', 30), '-' . str_repeat('9', 30), str_repeat('9', 400)) as $timestamp) {
+            try {
+                $date = new Zend_Date($timestamp, Zend_Date::TIMESTAMP);
+                $date->toString('yyyy');
+                $this->fail("no exception for $timestamp");
+            } catch (Zend_Date_Exception $e) {
+                $this->assertContains('is out of range', $e->getMessage());
+            }
+        }
+    }
+
     /**
      * Test for setTimezone()
      */

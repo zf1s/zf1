@@ -203,6 +203,18 @@ abstract class Zend_Date_DateObject {
         }
 
         $date = 0;
+        // leap years repeat every 400 years (146097 days), and every 4 years (1461 days) before 1583
+        // skip these cycles at once, looping through each year takes seconds to forever for huge years
+        if ($year >= 1970) {
+            $cycles = (int) floor(($year - 1970) / 400);
+            $date  += $cycles * 146097;
+            $year  -= $cycles * 400;
+        } elseif ($year < 1582) {
+            $cycles = (int) floor((1582 - $year) / 4);
+            $date  += $cycles * 1461;
+            $year  += $cycles * 4;
+        }
+
         if ($year >= 1970) {
 
             // Date is after UNIX epoch
@@ -352,8 +364,11 @@ abstract class Zend_Date_DateObject {
         if (empty($gmt) and empty($jump)) {
             $tempstamp = $timestamp;
             if ($tempstamp > 0) {
-                while (abs($tempstamp) > 0x7FFFFFFF) {
-                    $tempstamp -= (86400 * 23376);
+                if ($tempstamp > 0x7FFFFFFF) {
+                    // subtract 64 years (23376 days) as often as needed to get into the 32bit range,
+                    // getDateParts() rejects timestamps above 64bit later
+                    $rest      = fmod(min($tempstamp, 0x7FFFFFFFFFFFFFFF) - 0x7FFFFFFF, 86400 * 23376);
+                    $tempstamp = (int) (0x7FFFFFFF + $rest - ($rest > 0 ? 86400 * 23376 : 0));
                 }
 
                 $dst = date("I", $tempstamp);
@@ -698,6 +713,12 @@ abstract class Zend_Date_DateObject {
             return @getdate((int) $timestamp);
         }
 
+        // more than 64bit, the calculations below would never end
+        if (abs($timestamp) > 0x7FFFFFFFFFFFFFFF) {
+            // require_once 'Zend/Date/Exception.php';
+            throw new Zend_Date_Exception("timestamp '$timestamp' is out of range");
+        }
+
         if (isset(self::$_cache)) {
             $id = strtr('Zend_DateObject_getDateParts_' . $timestamp.'_'.(int)$fast, '-','_');
             if ($result = self::$_cache->load($id)) {
@@ -715,6 +736,13 @@ abstract class Zend_Date_DateObject {
 
         // timestamp lower 0
         if ($timestamp < 0) {
+            // skip whole 4 year cycles (1461 days) before 1580 at once, see mktime()
+            $cycles = 0;
+            if ($timestamp < -12307248000) {
+                $cycles     = (int) ceil((-12307248000 - $timestamp) / 126230400);
+                $timestamp += $cycles * 126230400;
+            }
+
             $sec = 0;
             $act = 1970;
 
@@ -745,7 +773,7 @@ abstract class Zend_Date_DateObject {
                 }
 
                 if ($timestamp >= 0) {
-                    $year = $i;
+                    $year = $i - $cycles * 4;
                     break;
                 }
             } while ($timestamp < 0);
@@ -779,6 +807,10 @@ abstract class Zend_Date_DateObject {
             $hours      = floor($timestamp / 3600);
         } else {
 
+            // skip whole 400 year cycles (146097 days) at once, see mktime()
+            $cycles     = (int) floor($timestamp / 12622780800);
+            $timestamp -= $cycles * 12622780800;
+
             // iterate through years
             for ($i = 1970;;$i++) {
                 $day = $timestamp;
@@ -790,7 +822,7 @@ abstract class Zend_Date_DateObject {
                 }
 
                 if ($timestamp < 0) {
-                    $year = $i;
+                    $year = $i + $cycles * 400;
                     break;
                 }
             }
