@@ -110,6 +110,11 @@ class Zend_Service_WindowsAzure_SessionHandler
 	 */
 	public function register()
 	{
+        if (PHP_VERSION_ID >= 80400) {
+            // passing the callbacks one by one is deprecated as of php 8.4, see Zend_Session::setSaveHandler()
+            return session_set_save_handler(new Zend_Session_SaveHandler_SessionHandlerAdapter($this), false);
+        }
+
         return session_set_save_handler(array($this, 'open'),
                                         array($this, 'close'),
                                         array($this, 'read'),

@@ -36,6 +36,7 @@ require_once 'Zend/Tool/Framework/Manifest/RepositoryTest.php';
 require_once 'Zend/Tool/Framework/Provider/AbstractTest.php';
 require_once 'Zend/Tool/Framework/Provider/RepositoryTest.php';
 require_once 'Zend/Tool/Framework/Provider/SignatureTest.php';
+require_once 'Zend/Tool/Framework/System/Provider/ManifestTest.php';
 
 /**
  * @category   Zend
@@ -71,6 +72,7 @@ class Zend_Tool_Framework_AllTests
         $suite->addTestSuite('Zend_Tool_Framework_Provider_AbstractTest');
         $suite->addTestSuite('Zend_Tool_Framework_Provider_RepositoryTest');
         $suite->addTestSuite('Zend_Tool_Framework_Provider_SignatureTest');
+        $suite->addTestSuite('Zend_Tool_Framework_System_Provider_ManifestTest');
         return $suite;
     }
 }

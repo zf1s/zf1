@@ -42,6 +42,7 @@ require_once 'Zend/Service/WindowsAzure/DynamicTableEntityTest.php';
 require_once 'Zend/Service/WindowsAzure/TableEntityQueryTest.php';
 require_once 'Zend/Service/WindowsAzure/TableStorageTest.php';
 require_once 'Zend/Service/WindowsAzure/QueueStorageTest.php';
+require_once 'Zend/Service/WindowsAzure/SessionHandlerRegisterTest.php';
 require_once 'Zend/Service/WindowsAzure/TableSessionHandlerTest.php';
 require_once 'Zend/Service/WindowsAzure/BlobSessionHandlerTest.php';
 
@@ -77,6 +78,7 @@ class Zend_Service_WindowsAzure_AllTests
         
         $suite->addTestSuite('Zend_Service_WindowsAzure_RetryPolicyTest');
         $suite->addTestSuite('Zend_Service_WindowsAzure_StorageTest');
+        $suite->addTestSuite('Zend_Service_WindowsAzure_SessionHandlerRegisterTest');
         if (TESTS_ZEND_SERVICE_WINDOWSAZURE_BLOB_RUNTESTS) {
             $suite->addTestSuite('Zend_Service_WindowsAzure_BlobStorageTest');
             $suite->addTestSuite('Zend_Service_WindowsAzure_BlobStorageSharedAccessTest');
