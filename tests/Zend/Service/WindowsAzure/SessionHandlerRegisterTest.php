@@ -31,6 +31,7 @@ class Zend_Service_WindowsAzure_SessionHandlerRegisterTest extends PHPUnit_Frame
 {
     /**
      * @runInSeparateProcess
+     * @preserveGlobalState disabled
      */
     public function testRegister()
     {

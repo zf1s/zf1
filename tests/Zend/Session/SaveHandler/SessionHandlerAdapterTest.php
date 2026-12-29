@@ -93,6 +93,7 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest extends PHPUnit_Framewo
      * the callbacks, on 8.4+ the adapter.
      *
      * @runInSeparateProcess
+     * @preserveGlobalState disabled
      */
     public function testSessionIdHandlingOfRegisteredSaveHandler()
     {
@@ -125,6 +126,7 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest extends PHPUnit_Framewo
 
     /**
      * @runInSeparateProcess
+     * @preserveGlobalState disabled
      */
     public function testNewSessionIdIsKeptWhenSessionIsStartedAgain()
     {
