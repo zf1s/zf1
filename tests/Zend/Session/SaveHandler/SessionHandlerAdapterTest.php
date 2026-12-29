@@ -33,7 +33,6 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest extends PHPUnit_Framewo
         $handler->data['abc'] = 'foo|s:3:"bar";';
         $adapter = new Zend_Session_SaveHandler_SessionHandlerAdapter($handler);
 
-        $this->assertSame($handler, $adapter->getSaveHandler());
         $this->assertSame(true, $adapter->open('/save/path', 'PHPSESSID'));
         $this->assertSame('foo|s:3:"bar";', $adapter->read('abc'));
         $this->assertSame('', $adapter->read('def'));

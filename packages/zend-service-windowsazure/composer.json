@@ -8,6 +8,7 @@
         "php": ">=7.1",
         "ext-mbstring": "*",
         "zf1s/zend-service": "^1.16.3",
+        "zf1s/zend-session": "^1.16.3",
         "zf1s/zend-xml": "^1.16.3"
     },
     "autoload": {

@@ -20,11 +20,11 @@
  */
 
 /**
- * Exposes a Zend_Session_SaveHandler_Interface implementation as a SessionHandlerInterface
+ * Exposes a save handler, e.g. a Zend_Session_SaveHandler_Interface implementation, as a SessionHandlerInterface
  *
- * Used by Zend_Session::setSaveHandler() on php 8.4+, which deprecated passing the save handler
- * callbacks to session_set_save_handler() one by one. Calls and return values of the six save
- * handler methods are passed through unchanged.
+ * Used by Zend_Session::setSaveHandler() and Zend_Service_WindowsAzure_SessionHandler::register()
+ * on php 8.4+, which deprecated passing the save handler callbacks to session_set_save_handler()
+ * one by one. Calls and return values of the six save handler methods are passed through unchanged.
  *
  * create_sid() and validateId() are required by php 8.6+ and reproduce what php does for save
  * handlers registered with callbacks, which have neither:
@@ -42,7 +42,7 @@
 class Zend_Session_SaveHandler_SessionHandlerAdapter implements SessionHandlerInterface
 {
     /**
-     * @var Zend_Session_SaveHandler_Interface
+     * @var Zend_Session_SaveHandler_Interface|object
      */
     protected $_saveHandler;
 
@@ -54,19 +54,14 @@ class Zend_Session_SaveHandler_SessionHandlerAdapter implements SessionHandlerIn
     protected $_createdId;
 
     /**
-     * @param Zend_Session_SaveHandler_Interface $saveHandler
+     * Not limited to Zend_Session_SaveHandler_Interface: any object with the six save handler methods works,
+     * as with the callbacks. Zend_Service_WindowsAzure_SessionHandler does not implement the interface.
+     *
+     * @param Zend_Session_SaveHandler_Interface|object $saveHandler
      */
-    public function __construct(Zend_Session_SaveHandler_Interface $saveHandler)
+    public function __construct($saveHandler)
     {
         $this->_saveHandler = $saveHandler;
-    }
-
-    /**
-     * @return Zend_Session_SaveHandler_Interface
-     */
-    public function getSaveHandler()
-    {
-        return $this->_saveHandler;
     }
 
     /**
