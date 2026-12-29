@@ -343,4 +343,39 @@ class Zend_Cache_StaticBackendTest extends Zend_Cache_CommonBackendTest {
         }
     }
 
+    public function testSaveDoesNotCreateObjectsFromContentAndExtension()
+    {
+        // same length as an array of two, which is what _isSerialized() looks for
+        $data = str_replace('"extension"', serialize(new Zend_Cache_StaticBackendTest_Planted()), 'a:2:{i:0;s:7:"content";i:1;"extension"}');
+        Zend_Cache_StaticBackendTest_Planted::$created = 0;
+        $this->assertInternalType('array', unserialize($data));
+        $this->assertSame(1, Zend_Cache_StaticBackendTest_Planted::$created);
+
+        try {
+            $this->_instance->save($data, bin2hex('/planted'));
+        } catch (Exception $e) {
+            // an object is no valid extension
+        } catch (Throwable $e) {
+        }
+        $this->assertSame(1, Zend_Cache_StaticBackendTest_Planted::$created);
+    }
+
+    public function testSaveWithContentAndExtension()
+    {
+        $this->assertTrue($this->_instance->save(serialize(array('<a/>', 'xml')), bin2hex('/feed')));
+        $this->assertSame('<a/>', file_get_contents($this->_cache_dir . '/feed.xml'));
+    }
+}
+
+/**
+ * Planted into stored data, must never be created from it
+ */
+class Zend_Cache_StaticBackendTest_Planted
+{
+    public static $created = 0;
+
+    public function __wakeup()
+    {
+        self::$created++;
+    }
 }

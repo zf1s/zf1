@@ -7291,4 +7291,39 @@ class Zend_Locale_DataTest extends PHPUnit_Framework_TestCase
         $result = Zend_Locale_Data::getContent('en_HK', 'nametocurrency', 'XAF');
         $this->assertEquals('Central African CFA Franc', $result);
     }
+
+    public function testNoObjectsAreCreatedFromCachedValues()
+    {
+        $this->_cache->clean(Zend_Cache::CLEANING_MODE_ALL);
+        $this->_cache->setLifetime(120);
+        $list    = Zend_Locale_Data::getList('de', 'month');
+        $content = Zend_Locale_Data::getContent('de', 'month', array('gregorian', 'format', 'wide', 1));
+        $this->assertSame('Januar', $content);
+        // from the cache
+        $this->assertSame($list, Zend_Locale_Data::getList('de', 'month'));
+        $this->assertSame($content, Zend_Locale_Data::getContent('de', 'month', array('gregorian', 'format', 'wide', 1)));
+
+        $ids = $this->_cache->getIds();
+        $this->assertGreaterThanOrEqual(2, count($ids));
+        foreach ($ids as $id) {
+            $this->_cache->save(serialize(array(new Zend_Locale_DataTest_Planted())), $id);
+        }
+        Zend_Locale_DataTest_Planted::$created = 0;
+        $this->assertNotSame($list, Zend_Locale_Data::getList('de', 'month'));
+        $this->assertNotSame($content, Zend_Locale_Data::getContent('de', 'month', array('gregorian', 'format', 'wide', 1)));
+        $this->assertSame(0, Zend_Locale_DataTest_Planted::$created);
+    }
+}
+
+/**
+ * Planted into stored data, must never be created from it
+ */
+class Zend_Locale_DataTest_Planted
+{
+    public static $created = 0;
+
+    public function __wakeup()
+    {
+        self::$created++;
+    }
 }

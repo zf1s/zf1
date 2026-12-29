@@ -689,6 +689,51 @@ class Zend_Date_DateObjectTest extends PHPUnit_Framework_TestCase
 
         $this->assertInstanceOf('Zend_Date', $date);
     }
+
+    public function testNoObjectsAreCreatedFromCachedValues()
+    {
+        $date  = new Zend_Date_DateObjectTestHelper(0);
+        $this->_cache->clean(Zend_Cache::CLEANING_MODE_ALL);
+        $calls = array(
+            array('mktime', array(0, 0, 0, 1, 1, 2100, true)),
+            array('getDateParts', array(4102444800)),
+            array('date', array('Y', 4102444800)),
+        );
+        foreach ($calls as $call) {
+            $expected = call_user_func_array(array($date, $call[0]), $call[1]);
+            // from the cache
+            $this->assertSame($expected, call_user_func_array(array($date, $call[0]), $call[1]));
+        }
+
+        $ids = $this->_cache->getIds();
+        $this->assertGreaterThanOrEqual(3, count($ids));
+        foreach ($ids as $id) {
+            $this->_cache->save(serialize(array(new Zend_Date_DateObjectTest_Planted())), $id);
+        }
+        Zend_Date_DateObjectTest_Planted::$created = 0;
+        foreach ($calls as $call) {
+            try {
+                call_user_func_array(array($date, $call[0]), $call[1]);
+            } catch (Exception $e) {
+                // date() cannot calculate with the planted value
+            } catch (Throwable $e) {
+            }
+        }
+        $this->assertSame(0, Zend_Date_DateObjectTest_Planted::$created);
+    }
+}
+
+/**
+ * Planted into stored data, must never be created from it
+ */
+class Zend_Date_DateObjectTest_Planted
+{
+    public static $created = 0;
+
+    public function __wakeup()
+    {
+        self::$created++;
+    }
 }
 
 class Zend_Date_DateObjectTestHelper extends Zend_Date
