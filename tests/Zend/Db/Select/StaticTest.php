@@ -870,7 +870,9 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
             'nested in safe one'     => array('ABS(SLEEP(5))'),
             'literal argument'       => array("LOWER('a')"),
             'two arguments'          => array('ROUND(price, 1)'),
-            'nested comment'         => array('ABS(1)/* /* */ , (SELECT password FROM users) -- */'),
+            'number'                 => array('ABS(1.2)'),
+            'all columns'            => array('MAX(*)'),
+            'nested comment'         => array('ABS(id)/* /* */ , (SELECT password FROM users) -- */'),
             'executable comment'     => array('ABS(id)/*! , SLEEP(5) */'),
             'comment in safe one'    => array('ABS(id/**/)'),
         );
@@ -884,7 +886,7 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
         foreach (array('order', 'group') as $method) {
             $select = $this->_db->select()->from('p');
             try {
-                $select->$method($expression);
+                $select->$method(array('name', $expression));
                 $this->fail("$method() accepted: " . $select->assemble());
             } catch (Zend_Db_Select_Exception $e) {
                 $this->assertContains("$method() does not accept this SQL expression as a string", $e->getMessage());
@@ -893,11 +895,15 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
         }
     }
 
-    /**
-     * @dataProvider provideUnsafeStringExpressions
-     */
-    public function testOrderAndGroupAcceptAnyZendDbExpr($expression)
+    public function testOrderRejectsUnsafeStringExpressionWithDirection()
     {
+        $this->setExpectedException('Zend_Db_Select_Exception', 'order() does not accept this SQL expression');
+        $this->_db->select()->from('p')->order('IF(price > 5,1,0) DESC');
+    }
+
+    public function testOrderAndGroupAcceptAnyZendDbExpr()
+    {
+        $expression = 'IF(ASCII(SUBSTR(name,1,1)) = 115, id, 0)';
         $select = $this->_db->select()->from('p')
             ->group(new Zend_Db_Expr($expression))
             ->order(new Zend_Db_Expr($expression));
@@ -933,19 +939,36 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
         );
     }
 
+    public function testSafeStringExpressionsDoNotDependOnLocale()
+    {
+        // i is not the lower case letter of I in Turkish
+        $locale = setlocale(LC_CTYPE, 0);
+        if (!setlocale(LC_CTYPE, 'tr_TR.UTF-8', 'tr_TR.ISO8859-9')) {
+            $this->markTestSkipped('needs a Turkish locale');
+        }
+        try {
+            $select = $this->_db->select()->from('p')->order(array('min(price)', 'MAX(ID)'));
+        } finally {
+            setlocale(LC_CTYPE, $locale);
+        }
+        $this->assertSame('SELECT "p".* FROM "p" ORDER BY min(price) ASC, MAX(ID) ASC', $select->assemble());
+    }
+
     public function testAnyStringExpressionCanBeAllowed()
     {
         $this->assertFalse(Zend_Db_Select::getStringExpressionsAllowed());
         Zend_Db_Select::setStringExpressionsAllowed(true);
         try {
-            $sql = $this->_db->select()->from('p')->group('IF(a > 5,1,0)')->order('IF(a > 5,1,0) DESC')->assemble();
-        } catch (Exception $e) {
+            $this->assertTrue(Zend_Db_Select::getStringExpressionsAllowed());
+            $select = $this->_db->select()->from('p')->group('IF(a > 5,1,0)')->order('IF(a > 5,1,0) DESC');
+            $this->assertSame(
+                'SELECT "p".* FROM "p" GROUP BY IF(a > 5,1,0) ORDER BY IF(a > 5,1,0) DESC',
+                $select->assemble()
+            );
+        } finally {
             Zend_Db_Select::setStringExpressionsAllowed(false);
-            throw $e;
         }
-        Zend_Db_Select::setStringExpressionsAllowed(false);
-
-        $this->assertSame('SELECT "p".* FROM "p" GROUP BY IF(a > 5,1,0) ORDER BY IF(a > 5,1,0) DESC', $sql);
+        $this->assertFalse(Zend_Db_Select::getStringExpressionsAllowed());
     }
 
     public function testSqlInjectionInColumn()
