@@ -47,6 +47,12 @@ abstract class Zend_Date_DateObject {
     protected $_dst         = true;
 
     /**
+     * Highest timestamp that can be converted to a date
+     * Above 64 bit (9.2e18), otherwise the timezone offset could not be added to the last ones
+     */
+    private static $_maxTimestamp = 1.0e19;
+
+    /**
      * Table of Monthdays
      */
     private static $_monthTable = array(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31);
@@ -203,16 +209,16 @@ abstract class Zend_Date_DateObject {
         }
 
         $date = 0;
-        // leap years repeat every 400 years (146097 days), and every 4 years (1461 days) before 1583
+        // leap years repeat every 400 years, which are 146097 days, or 146100 days before 1583
         // skip these cycles at once, looping through each year takes seconds to forever for huge years
         if ($year >= 1970) {
-            $cycles = (int) floor(($year - 1970) / 400);
-            $date  += $cycles * 146097;
-            $year  -= $cycles * 400;
+            list($cycles, $rest) = self::_splitCycles($year - 1970, 400);
+            $date = (int) $cycles * 146097;
+            $year = 1970 + $rest;
         } elseif ($year < 1582) {
-            $cycles = (int) floor((1582 - $year) / 4);
-            $date  += $cycles * 1461;
-            $year  += $cycles * 4;
+            list($cycles, $rest) = self::_splitCycles(1582 - $year, 400);
+            $date = (int) $cycles * 146100;
+            $year = 1582 - $rest;
         }
 
         if ($year >= 1970) {
@@ -292,6 +298,24 @@ abstract class Zend_Date_DateObject {
     }
 
     /**
+     * Splits a positive number into whole cycles and the rest
+     *
+     * Not done with floor($number / $length), the float quotient of a huge number can be rounded up to the next cycle.
+     *
+     * @param  integer|float|string $number
+     * @param  integer|float        $length
+     * @return array number of cycles as float, rest
+     */
+    private static function _splitCycles($number, $length)
+    {
+        $number += 0;
+        // integers are exact with %, floats with fmod()
+        $rest = (is_int($number) and is_int($length)) ? $number % $length : fmod($number, $length);
+
+        return array(round(($number - $rest) / $length), $rest);
+    }
+
+    /**
      * Returns true, if given $year is a leap year.
      *
      * @param  integer  $year
@@ -366,9 +390,10 @@ abstract class Zend_Date_DateObject {
             if ($tempstamp > 0) {
                 if ($tempstamp > 0x7FFFFFFF) {
                     // subtract 64 years (23376 days) as often as needed to get into the 32bit range,
-                    // getDateParts() rejects timestamps above 64bit later
-                    $rest      = fmod(min($tempstamp, 0x7FFFFFFFFFFFFFFF) - 0x7FFFFFFF, 86400 * 23376);
-                    $tempstamp = (int) (0x7FFFFFFF + $rest - ($rest > 0 ? 86400 * 23376 : 0));
+                    // getDateParts() rejects timestamps above the maximum later
+                    list(, $rest) = self::_splitCycles(min($tempstamp, self::$_maxTimestamp), 86400 * 23376);
+                    // base of the calculation is the highest one of these timestamps
+                    $tempstamp = (int) ($rest > 0x7FFFFFFF - 86400 * 23376 ? $rest : $rest + 86400 * 23376);
                 }
 
                 $dst = date("I", $tempstamp);
@@ -699,6 +724,7 @@ abstract class Zend_Date_DateObject {
      * @param   mixed    $timestamp
      * @param   boolean  $fast   OPTIONAL defaults to fast (false), resulting in fewer date parts
      * @return  array
+     * @throws  Zend_Date_Exception for a timestamp above $_maxTimestamp
      */
     protected function getDateParts($timestamp = null, $fast = null)
     {
@@ -713,10 +739,10 @@ abstract class Zend_Date_DateObject {
             return @getdate((int) $timestamp);
         }
 
-        // more than 64bit, the calculations below would never end
-        if (abs($timestamp) > 0x7FFFFFFFFFFFFFFF) {
+        // the calculations below would never end, written this way to also catch NAN
+        if (!(abs($timestamp) <= self::$_maxTimestamp)) {
             // require_once 'Zend/Date/Exception.php';
-            throw new Zend_Date_Exception("timestamp '$timestamp' is out of range");
+            throw new Zend_Date_Exception('timestamp ' . var_export($timestamp, true) . ' is out of range');
         }
 
         if (isset(self::$_cache)) {
@@ -736,11 +762,16 @@ abstract class Zend_Date_DateObject {
 
         // timestamp lower 0
         if ($timestamp < 0) {
-            // skip whole 4 year cycles (1461 days) before 1580 at once, see mktime()
+            // skip whole 400 year cycles (146100 days) before 1580 at once, see mktime()
             $cycles = 0;
             if ($timestamp < -12307248000) {
-                $cycles     = (int) ceil((-12307248000 - $timestamp) / 126230400);
-                $timestamp += $cycles * 126230400;
+                list($cycles, $rest) = self::_splitCycles(-$timestamp, 12623040000);
+                $timestamp = -$rest;
+                if ($timestamp > -12307248000) {
+                    // one cycle too much, the years after 1582 have other leap years
+                    $cycles--;
+                    $timestamp -= 12623040000;
+                }
             }
 
             $sec = 0;
@@ -773,7 +804,7 @@ abstract class Zend_Date_DateObject {
                 }
 
                 if ($timestamp >= 0) {
-                    $year = $i - $cycles * 4;
+                    $year = $i - (int) $cycles * 400;
                     break;
                 }
             } while ($timestamp < 0);
@@ -808,8 +839,7 @@ abstract class Zend_Date_DateObject {
         } else {
 
             // skip whole 400 year cycles (146097 days) at once, see mktime()
-            $cycles     = (int) floor($timestamp / 12622780800);
-            $timestamp -= $cycles * 12622780800;
+            list($cycles, $timestamp) = self::_splitCycles($timestamp, 12622780800);
 
             // iterate through years
             for ($i = 1970;;$i++) {
@@ -822,7 +852,7 @@ abstract class Zend_Date_DateObject {
                 }
 
                 if ($timestamp < 0) {
-                    $year = $i + $cycles * 400;
+                    $year = $i + (int) $cycles * 400;
                     break;
                 }
             }
