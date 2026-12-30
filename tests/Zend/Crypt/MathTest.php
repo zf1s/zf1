@@ -129,23 +129,52 @@ class Zend_Crypt_MathTest extends PHPUnit_Framework_TestCase
         }
     }
 
-    public function testRandIsNotReproducibleFromTheMtRandSeed()
+    public function testRandDoesNotUseMtRand()
     {
         if (!extension_loaded('bcmath') && !extension_loaded('gmp')) {
             $this->markTestSkipped('Neither bcmath nor gmp is loaded');
         }
 
-        $math    = new Zend_Crypt_Math();
-        $maximum = str_repeat('9', 40);
-
+        $math = new Zend_Crypt_Math();
         mt_srand(1);
-        $first = $math->rand('2', $maximum);
+        $expected = array(mt_rand(), mt_rand());
         mt_srand(1);
-        $second = $math->rand('2', $maximum);
+        try {
+            $math->rand('5', '8');
+            $this->assertSame($expected, array(mt_rand(), mt_rand()));
+            mt_srand(1);
+            $first  = $math->rand('2', str_repeat('9', 40));
+            $second = $math->rand('2', str_repeat('9', 40));
+            $this->assertSame($expected, array(mt_rand(), mt_rand()));
+            $this->assertRegExp('/^\d{39}\z/', $first);
+            $this->assertNotSame($first, $second);
+        } finally {
+            mt_srand();
+        }
+    }
 
-        $this->assertRegExp('/^\d{39}$/', $first);
-        $this->assertRegExp('/^\d{39}$/', $second);
-        $this->assertNotSame($first, $second);
+    public function testRandWithEmptyRangeFailsLikeMtRand()
+    {
+        if (!extension_loaded('bcmath') && !extension_loaded('gmp')) {
+            $this->markTestSkipped('Neither bcmath nor gmp is loaded');
+        }
+
+        // a warning and false on php 7, a ValueError on php 8
+        $math = new Zend_Crypt_Math();
+        foreach (array('8', '9') as $minimum) {
+            $results = array();
+            foreach (array(array('mt_rand', 7), array(array($math, 'rand'), '8')) as $call) {
+                error_clear_last();
+                try {
+                    $result = @call_user_func($call[0], $minimum, $call[1]);
+                } catch (Error $e) {
+                    $result = get_class($e) . $e->getMessage();
+                }
+                $error     = error_get_last();
+                $results[] = array($result, $error ? $error['message'] : null);
+            }
+            $this->assertSame($results[0], $results[1]);
+        }
     }
 
     public function testRandWithSmallMaximumStaysInRange()
@@ -155,11 +184,13 @@ class Zend_Crypt_MathTest extends PHPUnit_Framework_TestCase
         }
 
         $math = new Zend_Crypt_Math();
-        $seen = array();
+        $numbers = array();
         for ($i = 0; $i < 500; $i++) {
-            $seen[$math->rand('5', '8')] = true;
+            $numbers[] = $math->rand('5', '8');
         }
-        ksort($seen);
-        $this->assertSame(array(5, 6, 7), array_keys($seen));
+        $numbers = array_unique($numbers);
+        sort($numbers);
+        $this->assertSame(array(5, 6, 7), $numbers);
+        $this->assertSame(7, $math->rand('7', '8'));
     }
 }
