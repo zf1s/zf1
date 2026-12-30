@@ -266,7 +266,7 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
             $ret = false;
             $data = stream_get_contents($f);
             if (!empty($data)) {
-                list($storedId, $storedPassword, $trusted) = unserialize($data);
+                list($storedId, $storedPassword, $trusted) = unserialize($data, array('allowed_classes' => false));
                 if ($id === $storedId) {
                     $ret = true;
                 }
@@ -307,7 +307,7 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
             $ret = false;
             $data = stream_get_contents($f);
             if (!empty($data)) {
-                list($storedId, $storedPassword, $trusted) = unserialize($data);
+                list($storedId, $storedPassword, $trusted) = unserialize($data, array('allowed_classes' => false));
                 if ($id === $storedId && $password === $storedPassword) {
                     $ret = true;
                 }
@@ -375,7 +375,7 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
             $ret = false;
             $data = stream_get_contents($f);
             if (!empty($data)) {
-                list($storedId, $storedPassword, $trusted) = unserialize($data);
+                list($storedId, $storedPassword, $trusted) = unserialize($data, array('allowed_classes' => false));
                 if ($id === $storedId) {
                     $ret = $trusted;
                 }
@@ -394,7 +394,7 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
      *
      * @param string $id user identity URL
      * @param string $site site URL
-     * @param mixed $trusted trust data from extension or just a boolean value
+     * @param mixed $trusted trust data from extension or just a boolean value, objects cannot be restored
      * @return bool
      */
     public function addSite($id, $site, $trusted)
@@ -417,8 +417,7 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
             $ret = false;
             $data = stream_get_contents($f);
             if (!empty($data)) {
-                // user files are read without allowed_classes, $trusted of an extension may contain objects
-                list($storedId, $storedPassword, $sites) = unserialize($data);
+                list($storedId, $storedPassword, $sites) = unserialize($data, array('allowed_classes' => false));
                 if ($id === $storedId) {
                     if ($trusted === null) {
                         unset($sites[$site]);
