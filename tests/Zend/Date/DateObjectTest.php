@@ -690,33 +690,40 @@ class Zend_Date_DateObjectTest extends PHPUnit_Framework_TestCase
         $this->assertInstanceOf('Zend_Date', $date);
     }
 
-    public function testNoObjectsAreCreatedFromCachedValues()
+    public static function provideCachedCalls()
     {
-        $date  = new Zend_Date_DateObjectTestHelper(0);
-        $this->_cache->clean(Zend_Cache::CLEANING_MODE_ALL);
-        $calls = array(
-            array('mktime', array(0, 0, 0, 1, 1, 2100, true)),
-            array('getDateParts', array(4102444800)),
-            array('date', array('Y', 4102444800)),
+        // method, arguments, name in the cache id, value to put into the cache, result with this value
+        return array(
+            array('mktime', array(0, 0, 0, 1, 1, 2100, true), 'mkTime', 123, 123),
+            array('getDateParts', array(4102444800), 'getDateParts', array('year' => 1), array('year' => 1)),
+            array('date', array('Y', 4102444800), 'date', 4133980800, '2101'),
         );
-        foreach ($calls as $call) {
-            $expected = call_user_func_array(array($date, $call[0]), $call[1]);
-            // from the cache
-            $this->assertSame($expected, call_user_func_array(array($date, $call[0]), $call[1]));
-        }
+    }
 
-        $ids = $this->_cache->getIds();
-        $this->assertGreaterThanOrEqual(3, count($ids));
-        foreach ($ids as $id) {
-            $this->_cache->save(serialize(array(new Zend_Date_DateObjectTest_Planted())), $id);
-        }
+    /**
+     * @dataProvider provideCachedCalls
+     */
+    public function testCachedValuesAreReadWithoutCreatingObjects($method, $arguments, $name, $value, $expected)
+    {
+        $date = new Zend_Date_DateObjectTestHelper(0);
+        $this->_cache->clean(Zend_Cache::CLEANING_MODE_ALL);
+        call_user_func_array(array($date, $method), $arguments);
+        $ids = preg_grep("/^Zend_DateObject_{$name}_/", $this->_cache->getIds());
+        $this->assertCount(1, $ids);
+        $id = reset($ids);
+
+        $this->_cache->save(serialize($value), $id);
+        $this->assertSame($expected, call_user_func_array(array($date, $method), $arguments));
+
+        // in the value, and around it because this cache serializes every value once more
+        $planted = array(new Zend_Date_DateObjectTest_Planted());
         Zend_Date_DateObjectTest_Planted::$created = 0;
-        foreach ($calls as $call) {
+        foreach (array(serialize($planted), $planted) as $data) {
+            $this->assertTrue($this->_cache->save($data, $id));
             try {
-                call_user_func_array(array($date, $call[0]), $call[1]);
-            } catch (Exception $e) {
-                // date() cannot calculate with the planted value
+                call_user_func_array(array($date, $method), $arguments);
             } catch (Throwable $e) {
+                // not a usable value
             }
         }
         $this->assertSame(0, Zend_Date_DateObjectTest_Planted::$created);

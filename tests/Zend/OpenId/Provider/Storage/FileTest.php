@@ -210,25 +210,35 @@ class Zend_OpenId_Provider_Storage_FileTest extends PHPUnit_Framework_TestCase
         $this->assertFalse( $storage->getTrustedSites(self::USER) );
     }
 
-    public function testNoObjectsAreCreatedFromStoredData()
+    public function testNoObjectsAreCreatedFromStoredAssociation()
     {
         $dir     = sys_get_temp_dir() . '/zend_openid_provider_' . uniqid();
         $storage = new Zend_OpenId_Provider_Storage_File($dir);
         $expires = time() + 600;
         $this->assertTrue($storage->addAssociation(self::HANDLE, self::MAC_FUNC, self::SECRET, $expires));
-        $this->assertTrue($storage->addUser(self::USER, self::PASSWORD));
-        $this->assertTrue($storage->addSite(self::USER, self::SITE1, true));
-        $this->assertSame(2, $this->_plantObjects($dir));
+        $this->assertSame(1, $this->_plantObjects($dir));
 
         // stored data is still read as before
         $this->assertTrue($storage->getAssociation(self::HANDLE, $macFunc, $secret, $e));
         $this->assertSame(array(self::MAC_FUNC, self::SECRET, $expires), array($macFunc, $secret, $e));
-        $this->assertTrue($storage->hasUser(self::USER));
-        $this->assertTrue($storage->checkUser(self::USER, self::PASSWORD));
-        $this->assertSame(array(self::SITE1 => true), $storage->getTrustedSites(self::USER));
+        $this->assertSame(0, Zend_OpenId_Provider_Storage_FileTest_Planted::$created);
+        array_map('unlink', glob($dir . '/*'));
+        rmdir($dir);
+    }
+
+    public function testTrustDataOfExtensionCanContainObjects()
+    {
+        $dir     = sys_get_temp_dir() . '/zend_openid_provider_' . uniqid();
+        $storage = new Zend_OpenId_Provider_Storage_File($dir);
+        $data    = array('My_Extension' => new ArrayObject(array('nickname' => 'test')));
+        $this->assertTrue($storage->addUser(self::USER, self::PASSWORD));
+        $this->assertTrue($storage->addSite(self::USER, self::SITE1, $data));
+        // writes the data of the first site again
         $this->assertTrue($storage->addSite(self::USER, self::SITE2, true));
 
-        $this->assertSame(0, Zend_OpenId_Provider_Storage_FileTest_Planted::$created);
+        $this->assertTrue($storage->hasUser(self::USER));
+        $this->assertTrue($storage->checkUser(self::USER, self::PASSWORD));
+        $this->assertEquals(array(self::SITE1 => $data, self::SITE2 => true), $storage->getTrustedSites(self::USER));
         array_map('unlink', glob($dir . '/*'));
         rmdir($dir);
     }

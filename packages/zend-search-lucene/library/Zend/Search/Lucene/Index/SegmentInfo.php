@@ -782,10 +782,7 @@ class Zend_Search_Lucene_Index_SegmentInfo implements Zend_Search_Lucene_Index_T
             $stiFileData = $stiFile->readBytes($this->_directory->fileLength($this->_name . '.sti'));
 
             // Load dictionary index data
-            // written as plain arrays, the two classes are only there for index files of very old versions
-            $allowedClasses = array('Zend_Search_Lucene_Index_Term', 'Zend_Search_Lucene_Index_TermInfo');
-            $unserializedData = @unserialize($stiFileData, array('allowed_classes' => $allowedClasses));
-            if ($unserializedData !== false) {
+            if (($unserializedData = @unserialize($stiFileData, array('allowed_classes' => false))) !== false) {
                 list($this->_termDictionary, $this->_termDictionaryInfos) = $unserializedData;
                 return;
             }

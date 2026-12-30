@@ -180,7 +180,7 @@ class Zend_Cache_Backend_Static
         if ($fileName === '') {
             $fileName = $this->_options['index_filename'];
         }
-        if ($this->_tagged === null && $tagged = $this->getInnerCache()->load(self::INNER_CACHE_NAME)) {
+        if ($this->_tagged === null && $tagged = Zend_Cache::loadWithoutObjects($this->getInnerCache(), self::INNER_CACHE_NAME)) {
             $this->_tagged = $tagged;
         } elseif (!$this->_tagged) {
             return false;
@@ -254,7 +254,7 @@ class Zend_Cache_Backend_Static
         }
         @chmod($file, $this->_octdec($this->_options['cache_file_perm']));
 
-        if ($this->_tagged === null && $tagged = $this->getInnerCache()->load(self::INNER_CACHE_NAME)) {
+        if ($this->_tagged === null && $tagged = Zend_Cache::loadWithoutObjects($this->getInnerCache(), self::INNER_CACHE_NAME)) {
             $this->_tagged = $tagged;
         } elseif ($this->_tagged === null) {
             $this->_tagged = array();
@@ -313,7 +313,7 @@ class Zend_Cache_Backend_Static
             Zend_Cache::throwException('Invalid cache id: does not match expected public_dir path');
         }
         $fileName = basename($id);
-        if ($this->_tagged === null && $tagged = $this->getInnerCache()->load(self::INNER_CACHE_NAME)) {
+        if ($this->_tagged === null && $tagged = Zend_Cache::loadWithoutObjects($this->getInnerCache(), self::INNER_CACHE_NAME)) {
             $this->_tagged = $tagged;
         } elseif (!$this->_tagged) {
             return false;
@@ -405,7 +405,7 @@ class Zend_Cache_Backend_Static
                 if (empty($tags)) {
                     throw new Zend_Exception('Cannot use tag matching modes as no tags were defined');
                 }
-                if ($this->_tagged === null && $tagged = $this->getInnerCache()->load(self::INNER_CACHE_NAME)) {
+                if ($this->_tagged === null && $tagged = Zend_Cache::loadWithoutObjects($this->getInnerCache(), self::INNER_CACHE_NAME)) {
                     $this->_tagged = $tagged;
                 } elseif (!$this->_tagged) {
                     return true;
@@ -424,7 +424,7 @@ class Zend_Cache_Backend_Static
                 break;
             case Zend_Cache::CLEANING_MODE_ALL:
                 if ($this->_tagged === null) {
-                    $tagged = $this->getInnerCache()->load(self::INNER_CACHE_NAME);
+                    $tagged = Zend_Cache::loadWithoutObjects($this->getInnerCache(), self::INNER_CACHE_NAME);
                     $this->_tagged = $tagged;
                 }
                 if ($this->_tagged === null || empty($this->_tagged)) {
@@ -446,7 +446,7 @@ class Zend_Cache_Backend_Static
                     throw new Zend_Exception('Cannot use tag matching modes as no tags were defined');
                 }
                 if ($this->_tagged === null) {
-                    $tagged = $this->getInnerCache()->load(self::INNER_CACHE_NAME);
+                    $tagged = Zend_Cache::loadWithoutObjects($this->getInnerCache(), self::INNER_CACHE_NAME);
                     $this->_tagged = $tagged;
                 }
                 if ($this->_tagged === null || empty($this->_tagged)) {

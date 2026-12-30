@@ -140,4 +140,57 @@ class Zend_Cache_FactoryTest extends PHPUnit_Framework_TestCase
         }
     }
 
+    public static function provideFrontendsWithSerialization()
+    {
+        return array(
+            array('Zend_Cache_Core', array()),
+            array('Zend_Cache_Frontend_File', array('master_files' => array(__FILE__))),
+            array('Zend_Cache_Frontend_Output', array()),
+        );
+    }
+
+    /**
+     * @dataProvider provideFrontendsWithSerialization
+     */
+    public function testLoadWithoutObjects($class, $options)
+    {
+        $value   = array('a', new stdClass());
+        $backend = $this->getMock('Zend_Cache_Backend_Test', array('load', 'test'));
+        $backend->expects($this->any())->method('test')->will($this->returnValue(time() + 60));
+        $backend->expects($this->any())->method('load')
+            ->will($this->returnCallback(function ($id) use ($value) {
+                return $id === 'id' ? serialize($value) : false;
+            }));
+        $cache = new $class($options + array('automatic_serialization' => true));
+        $cache->setBackend($backend);
+
+        $loaded = Zend_Cache::loadWithoutObjects($cache, 'id');
+        $this->assertSame('a', $loaded[0]);
+        $this->assertInstanceOf('__PHP_Incomplete_Class', $loaded[1]);
+        $this->assertFalse(Zend_Cache::loadWithoutObjects($cache, 'missing'));
+        $this->assertEquals($value, $cache->load('id'));
+
+        // the value is a string for a cache without serialization
+        $cache->setOption('automatic_serialization', false);
+        $this->assertSame(serialize($value), Zend_Cache::loadWithoutObjects($cache, 'id'));
+    }
+
+    public function testLoadWithoutObjectsDoesNotInterfereWithOwnLoadMethod()
+    {
+        $cache = new Zend_Cache_FactoryTest_WrappingCache(array('automatic_serialization' => true));
+        $cache->setBackend(new Zend_Cache_Backend_Test());
+        $this->assertSame('foo', Zend_Cache::loadWithoutObjects($cache, 'id'));
+    }
+}
+
+/**
+ * Stores each value inside of an object
+ */
+class Zend_Cache_FactoryTest_WrappingCache extends Zend_Cache_Core
+{
+    public function load($id, $doNotTestCacheValidity = false, $doNotUnserialize = false)
+    {
+        $item = unserialize(serialize(new ArrayObject(array($this->_backend->load($id)))));
+        return $doNotUnserialize ? 'raw' : $item[0];
+    }
 }

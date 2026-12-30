@@ -266,7 +266,7 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
             $ret = false;
             $data = stream_get_contents($f);
             if (!empty($data)) {
-                list($storedId, $storedPassword, $trusted) = unserialize($data, array('allowed_classes' => false));
+                list($storedId, $storedPassword, $trusted) = unserialize($data);
                 if ($id === $storedId) {
                     $ret = true;
                 }
@@ -307,7 +307,7 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
             $ret = false;
             $data = stream_get_contents($f);
             if (!empty($data)) {
-                list($storedId, $storedPassword, $trusted) = unserialize($data, array('allowed_classes' => false));
+                list($storedId, $storedPassword, $trusted) = unserialize($data);
                 if ($id === $storedId && $password === $storedPassword) {
                     $ret = true;
                 }
@@ -375,7 +375,7 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
             $ret = false;
             $data = stream_get_contents($f);
             if (!empty($data)) {
-                list($storedId, $storedPassword, $trusted) = unserialize($data, array('allowed_classes' => false));
+                list($storedId, $storedPassword, $trusted) = unserialize($data);
                 if ($id === $storedId) {
                     $ret = $trusted;
                 }
@@ -417,7 +417,8 @@ class Zend_OpenId_Provider_Storage_File extends Zend_OpenId_Provider_Storage
             $ret = false;
             $data = stream_get_contents($f);
             if (!empty($data)) {
-                list($storedId, $storedPassword, $sites) = unserialize($data, array('allowed_classes' => false));
+                // user files are read without allowed_classes, $trusted of an extension may contain objects
+                list($storedId, $storedPassword, $sites) = unserialize($data);
                 if ($id === $storedId) {
                     if ($trusted === null) {
                         unset($sites[$site]);

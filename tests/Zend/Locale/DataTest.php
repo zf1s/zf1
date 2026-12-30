@@ -7292,25 +7292,40 @@ class Zend_Locale_DataTest extends PHPUnit_Framework_TestCase
         $this->assertEquals('Central African CFA Franc', $result);
     }
 
-    public function testNoObjectsAreCreatedFromCachedValues()
+    public static function provideCachedCalls()
+    {
+        return array(
+            array('getList', array('de', 'month')),
+            array('getContent', array('de', 'month', array('gregorian', 'format', 'wide', 1))),
+        );
+    }
+
+    /**
+     * @dataProvider provideCachedCalls
+     */
+    public function testCachedValuesAreReadWithoutCreatingObjects($method, $arguments)
     {
         $this->_cache->clean(Zend_Cache::CLEANING_MODE_ALL);
         $this->_cache->setLifetime(120);
-        $list    = Zend_Locale_Data::getList('de', 'month');
-        $content = Zend_Locale_Data::getContent('de', 'month', array('gregorian', 'format', 'wide', 1));
-        $this->assertSame('Januar', $content);
-        // from the cache
-        $this->assertSame($list, Zend_Locale_Data::getList('de', 'month'));
-        $this->assertSame($content, Zend_Locale_Data::getContent('de', 'month', array('gregorian', 'format', 'wide', 1)));
-
+        $call = array('Zend_Locale_Data', $method);
+        call_user_func_array($call, $arguments);
         $ids = $this->_cache->getIds();
-        $this->assertGreaterThanOrEqual(2, count($ids));
-        foreach ($ids as $id) {
-            $this->_cache->save(serialize(array(new Zend_Locale_DataTest_Planted())), $id);
-        }
+        $this->assertCount(1, $ids);
+
+        $this->_cache->save(serialize('cached'), $ids[0]);
+        $this->assertSame('cached', call_user_func_array($call, $arguments));
+
+        // in the value, and around it because this cache, like the default one, serializes every value once more
+        $planted = array(new Zend_Locale_DataTest_Planted());
         Zend_Locale_DataTest_Planted::$created = 0;
-        $this->assertNotSame($list, Zend_Locale_Data::getList('de', 'month'));
-        $this->assertNotSame($content, Zend_Locale_Data::getContent('de', 'month', array('gregorian', 'format', 'wide', 1)));
+        foreach (array(serialize($planted), $planted) as $data) {
+            $this->assertTrue($this->_cache->save($data, $ids[0]));
+            try {
+                call_user_func_array($call, $arguments);
+            } catch (Throwable $e) {
+                // not a usable value
+            }
+        }
         $this->assertSame(0, Zend_Locale_DataTest_Planted::$created);
     }
 }

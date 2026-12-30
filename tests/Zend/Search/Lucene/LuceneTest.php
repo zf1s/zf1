@@ -598,6 +598,8 @@ class Zend_Search_Lucene_LuceneTest extends PHPUnit_Framework_TestCase
         $this->assertTrue($index->hasTerm(new Zend_Search_Lucene_Index_Term('planted', 'title')));
         $this->assertFalse($index->hasTerm(new Zend_Search_Lucene_Index_Term('missing', 'title')));
         $this->assertSame(0, Zend_Search_Lucene_LuceneTest_Planted::$created);
+        // the file was used, it would have been written again otherwise
+        $this->assertSame(serialize($data), file_get_contents($files[0]));
         unset($index);
 
         $this->_clearDirectory($dir);
