@@ -860,6 +860,117 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
         $this->assertEquals('SELECT "p".* FROM "p" GROUP BY "MD5(""a("");DELETE FROM p2; #)"', $select->assemble());
     }
 
+    public static function provideUnsafeStringExpressions()
+    {
+        return array(
+            'subquery'               => array("IF(EXISTS(SELECT 1 FROM users WHERE login='admin'),id,-id)"),
+            'other column, no query' => array('IF(ASCII(SUBSTR(password,1,1)) = 115, id, 0)'),
+            'delay'                  => array('SLEEP(5)'),
+            'delay by column'        => array('SLEEP(id)'),
+            'nested in safe one'     => array('ABS(SLEEP(5))'),
+            'literal argument'       => array("LOWER('a')"),
+            'two arguments'          => array('ROUND(price, 1)'),
+            'number'                 => array('ABS(1.2)'),
+            'all columns'            => array('MAX(*)'),
+            'nested comment'         => array('ABS(id)/* /* */ , (SELECT password FROM users) -- */'),
+            'executable comment'     => array('ABS(id)/*! , SLEEP(5) */'),
+            'comment in safe one'    => array('ABS(id/**/)'),
+        );
+    }
+
+    /**
+     * @dataProvider provideUnsafeStringExpressions
+     */
+    public function testOrderAndGroupRejectUnsafeStringExpressions($expression)
+    {
+        foreach (array('order', 'group') as $method) {
+            $select = $this->_db->select()->from('p');
+            try {
+                $select->$method(array('name', $expression));
+                $this->fail("$method() accepted: " . $select->assemble());
+            } catch (Zend_Db_Select_Exception $e) {
+                $this->assertContains("$method() does not accept this SQL expression as a string", $e->getMessage());
+            }
+            $this->assertSame('SELECT "p".* FROM "p"', $select->assemble());
+        }
+    }
+
+    public function testOrderRejectsUnsafeStringExpressionWithDirection()
+    {
+        $this->setExpectedException('Zend_Db_Select_Exception', 'order() does not accept this SQL expression');
+        $this->_db->select()->from('p')->order('IF(price > 5,1,0) DESC');
+    }
+
+    public function testOrderAndGroupAcceptAnyZendDbExpr()
+    {
+        $expression = 'IF(ASCII(SUBSTR(name,1,1)) = 115, id, 0)';
+        $select = $this->_db->select()->from('p')
+            ->group(new Zend_Db_Expr($expression))
+            ->order(new Zend_Db_Expr($expression));
+        $this->assertSame(
+            'SELECT "p".* FROM "p" GROUP BY ' . $expression . ' ORDER BY ' . $expression,
+            $select->assemble()
+        );
+    }
+
+    public static function provideSafeStringExpressions()
+    {
+        return array(
+            array('RAND()'),
+            array('random( )'),
+            array('COUNT(*)'),
+            array('YEAR(created)'),
+            array('lower(p.name)'),
+            array('MAX("my_schema"."p"."price")'),
+            array('ABS(`p`.`price`)'),
+            array('ABS([p].[price])'),
+        );
+    }
+
+    /**
+     * @dataProvider provideSafeStringExpressions
+     */
+    public function testOrderAndGroupAcceptSafeStringExpressions($expression)
+    {
+        $select = $this->_db->select()->from('p')->group($expression)->order(array($expression, "$expression DESC"));
+        $this->assertSame(
+            "SELECT \"p\".* FROM \"p\" GROUP BY $expression ORDER BY $expression ASC, $expression DESC",
+            $select->assemble()
+        );
+    }
+
+    public function testSafeStringExpressionsDoNotDependOnLocale()
+    {
+        // i is not the lower case letter of I in Turkish
+        $locale = setlocale(LC_CTYPE, 0);
+        if (!setlocale(LC_CTYPE, 'tr_TR.UTF-8', 'tr_TR.ISO8859-9')) {
+            $this->markTestSkipped('needs a Turkish locale');
+        }
+        try {
+            $select = $this->_db->select()->from('p')->order(array('min(price)', 'MAX(ID)'));
+        } finally {
+            setlocale(LC_CTYPE, $locale);
+        }
+        $this->assertSame('SELECT "p".* FROM "p" ORDER BY min(price) ASC, MAX(ID) ASC', $select->assemble());
+    }
+
+    public function testAnyStringExpressionCanBeAllowed()
+    {
+        $this->assertFalse(Zend_Db_Select::getStringExpressionsAllowed());
+        Zend_Db_Select::setStringExpressionsAllowed(true);
+        try {
+            $this->assertTrue(Zend_Db_Select::getStringExpressionsAllowed());
+            $select = $this->_db->select()->from('p')->group('IF(a > 5,1,0)')->order('IF(a > 5,1,0) DESC');
+            $this->assertSame(
+                'SELECT "p".* FROM "p" GROUP BY IF(a > 5,1,0) ORDER BY IF(a > 5,1,0) DESC',
+                $select->assemble()
+            );
+        } finally {
+            Zend_Db_Select::setStringExpressionsAllowed(false);
+        }
+        $this->assertFalse(Zend_Db_Select::getStringExpressionsAllowed());
+    }
+
     public function testSqlInjectionInColumn()
     {
         $select = $this->_db->select();
@@ -911,7 +1022,7 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->group('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)');
+            ->group(new Zend_Db_Expr('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)'));
 
         $expected = 'SELECT "p".* FROM "product" AS "p" GROUP BY IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)';
         $this->assertEquals($expected, $select->assemble());
@@ -977,7 +1088,7 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->order('IF("productId" > 5,1,0) ASC');
+            ->order(new Zend_Db_Expr('IF("productId" > 5,1,0) ASC'));
 
         $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF("productId" > 5,1,0) ASC';
         $this->assertEquals($expected, $select->assemble(),
@@ -988,9 +1099,9 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->order('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)');
+            ->order(new Zend_Db_Expr('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)'));
 
-        $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0) ASC';
+        $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0)';
         $this->assertEquals($expected, $select->assemble());
     }
 
@@ -1008,7 +1119,7 @@ class Zend_Db_Select_StaticTest extends Zend_Db_Select_TestCommon
     {
         $select = $this->_db->select();
         $select->from(array ('p' => 'product'))
-            ->order('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0) ASC');
+            ->order(new Zend_Db_Expr('IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0) ASC'));
 
         $expected = 'SELECT "p".* FROM "product" AS "p" ORDER BY IF(p.id IS NOT NULL, IF(p.id2 IS NOT NULL, SUM(1), 2), 0) ASC';
         $this->assertEquals($expected, $select->assemble());

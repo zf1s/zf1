@@ -85,6 +85,25 @@ class Zend_Db_Select
     const REGEX_COLUMN_EXPR_ORDER = '/^([\w]+\s*\(([^\(\)]|(?1))*\))$/';
     const REGEX_COLUMN_EXPR_GROUP = '/^([\w]+\s*\(([^\(\)]|(?1))*\))$/';
 
+    /**
+     * Function calls that order() and group() accept as a plain string: well-known functions, called with
+     * a single name at most. The name consists of ascii letters, digits and underscores, quoted or not.
+     * Nothing else fits in, so user input cannot add any other SQL to the query.
+     *
+     * To be used on an upper case string. The modifier i and \s depend on the locale, e.g. i is not I in Turkish.
+     */
+    private const REGEX_SAFE_EXPR = '/^(?:
+        (?:RAND|RANDOM|NEWID)[ \t\r\n]*\([ \t\r\n]*\)
+        |COUNT[ \t\r\n]*\([ \t\r\n]*\*[ \t\r\n]*\)
+        |(?:COUNT|SUM|AVG|MIN|MAX
+            |ABS|CEIL|CEILING|FLOOR|ROUND
+            |LOWER|UPPER|TRIM|LENGTH|CHAR_LENGTH
+            |DATE|YEAR|QUARTER|MONTH|WEEK|DAY|DAYOFWEEK|DAYOFMONTH|DAYOFYEAR|HOUR|MINUTE|SECOND
+        )[ \t\r\n]*\([ \t\r\n]*
+            (?<name>[A-Z_][A-Z0-9_]*|"[A-Z0-9_]+"|`[A-Z0-9_]+`|\[[A-Z0-9_]+\])(?:\.(?&name))*
+        [ \t\r\n]*\)
+    )\z/x';
+
     // @see http://stackoverflow.com/a/13823184/2028814
     const REGEX_SQL_COMMENTS      = '@
     (([\'"]).*?[^\\\]\2) # $1 : Skip single & double quoted expressions
@@ -175,6 +194,13 @@ class Zend_Db_Select
      * @var array
      */
     protected $_tableCols = array();
+
+    /**
+     * Whether order() and group() accept any function call as a plain string
+     *
+     * @var bool
+     */
+    private static $_stringExpressionsAllowed = false;
 
     /**
      * Class constructor
@@ -520,8 +546,12 @@ class Zend_Db_Select
     /**
      * Adds grouping to the query.
      *
-     * @param  array|string $spec The column(s) to group by.
+     * Strings are column names or one of the simple function calls in REGEX_SAFE_EXPR, e.g. YEAR(created).
+     * Any other SQL expression has to be a Zend_Db_Expr.
+     *
+     * @param  array|string|Zend_Db_Expr $spec The column(s) to group by.
      * @return Zend_Db_Select This Zend_Db_Select object.
+     * @throws Zend_Db_Select_Exception for any other function call in a string
      */
     public function group($spec)
     {
@@ -529,12 +559,12 @@ class Zend_Db_Select
             $spec = array($spec);
         }
 
+        // added at the end, an exception must not leave a part of $spec in the query
+        $group = array();
         foreach ($spec as $val) {
-            // Remove comments from SQL statement
-            $noComments = preg_replace(self::REGEX_SQL_COMMENTS, '$1', (string) $val);
-            if (preg_match(self::REGEX_COLUMN_EXPR_GROUP, $noComments)) {
-                $val = new Zend_Db_Expr($val);
-            }
+            $group[] = $this->_stringExpression($val, self::REGEX_COLUMN_EXPR_GROUP, 'group');
+        }
+        foreach ($group as $val) {
             $this->_parts[self::GROUP][] = $val;
         }
 
@@ -598,8 +628,12 @@ class Zend_Db_Select
     /**
      * Adds a row order to the query.
      *
+     * Strings are column names or one of the simple function calls in REGEX_SAFE_EXPR, e.g. YEAR(created).
+     * Any other SQL expression has to be a Zend_Db_Expr.
+     *
      * @param mixed $spec The column(s) and direction to order by.
      * @return Zend_Db_Select This Zend_Db_Select object.
+     * @throws Zend_Db_Select_Exception for any other function call in a string
      */
     public function order($spec)
     {
@@ -607,6 +641,8 @@ class Zend_Db_Select
             $spec = array($spec);
         }
 
+        // added at the end, an exception must not leave a part of $spec in the query
+        $order = array();
         // force 'ASC' or 'DESC' on each order spec, default is ASC.
         foreach ($spec as $val) {
             if ($val instanceof Zend_Db_Expr) {
@@ -614,7 +650,7 @@ class Zend_Db_Select
                 if (empty($expr)) {
                     continue;
                 }
-                $this->_parts[self::ORDER][] = $val;
+                $order[] = $val;
             } else {
                 if (empty($val)) {
                     continue;
@@ -624,16 +660,77 @@ class Zend_Db_Select
                     $val = trim($matches[1]);
                     $direction = $matches[2];
                 }
-                // Remove comments from SQL statement
-                $noComments = preg_replace(self::REGEX_SQL_COMMENTS, '$1', (string) $val);
-                if (preg_match(self::REGEX_COLUMN_EXPR_ORDER, $noComments)) {
-                    $val = new Zend_Db_Expr($val);
-                }
-                $this->_parts[self::ORDER][] = array($val, $direction);
+                $val = $this->_stringExpression($val, self::REGEX_COLUMN_EXPR_ORDER, 'order');
+                $order[] = array($val, $direction);
             }
+        }
+        foreach ($order as $val) {
+            $this->_parts[self::ORDER][] = $val;
         }
 
         return $this;
+    }
+
+    /**
+     * Let order() and group() accept any function call as a plain string, as they did before 1.16.3
+     *
+     * Such a string becomes part of the query as it is. Only enable this if no user input,
+     * e.g. a sort column from the url, reaches order(), group() or the $order argument of Zend_Db_Table.
+     *
+     * @param  bool $allowed
+     * @return void
+     */
+    public static function setStringExpressionsAllowed($allowed = true)
+    {
+        self::$_stringExpressionsAllowed = (bool) $allowed;
+    }
+
+    /**
+     * @return bool
+     */
+    public static function getStringExpressionsAllowed()
+    {
+        return self::$_stringExpressionsAllowed;
+    }
+
+    /**
+     * Convert a string that is a function call to an expression, if that is safe
+     *
+     * Any other string is returned unchanged and gets quoted as a column name later.
+     *
+     * @param  mixed  $val
+     * @param  string $regex  Detects function calls
+     * @param  string $method Name of the calling method
+     * @return mixed
+     * @throws Zend_Db_Select_Exception for a function call that needs to be passed as Zend_Db_Expr
+     */
+    private function _stringExpression($val, $regex, $method)
+    {
+        $string = (string) $val;
+
+        // Remove comments from SQL statement
+        $noComments = preg_replace(self::REGEX_SQL_COMMENTS, '$1', $string);
+        if (!preg_match($regex, $noComments)) {
+            return $val;
+        }
+
+        // the safe list has to match the string itself, comments included
+        // strtoupper() depends on the locale before php 8.2
+        $upper = strtr($string, 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+        if ($val instanceof Zend_Db_Expr || self::$_stringExpressionsAllowed
+            || preg_match(self::REGEX_SAFE_EXPR, $upper)
+        ) {
+            return new Zend_Db_Expr($string);
+        }
+
+        /**
+         * @see Zend_Db_Select_Exception
+         */
+        // require_once 'Zend/Db/Select/Exception.php';
+        throw new Zend_Db_Select_Exception(
+            "$method() does not accept this SQL expression as a string, pass it as a Zend_Db_Expr object,"
+            . ' but never build one from user input'
+        );
     }
 
     /**

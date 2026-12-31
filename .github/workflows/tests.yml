@@ -56,7 +56,7 @@ jobs:
       LDAP_CONFIG_ADMIN_PASSWORD: "configpassword"
 
       # Default locales are: C C.UTF-8 POSIX en_US.utf8
-      LOCALES: "fr_FR@euro fr_FR fr_BE.UTF-8 de en_US"
+      LOCALES: "fr_FR@euro fr_FR fr_BE.UTF-8 de en_US tr_TR.UTF-8"
 
     services:
       memcache:
