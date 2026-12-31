@@ -2866,26 +2866,28 @@ class Zend_Date extends Zend_Date_DateObject
         $tzOrig = date_default_timezone_get();
         date_default_timezone_set($this->getTimezone());
 
-        // capture orignal info
-        $timeInfoOrg = localtime($this->getTimestamp(), true);
+        try {
+            // capture orignal info
+            $timeInfoOrg = localtime($this->getTimestamp(), true);
 
-        // set the time
-        $ret = $this->_time('set', $time, $format, $locale);
-
-        // if the dst has changed, perform workaround
-        $timeInfoNew = localtime($this->getTimestamp(), true);
-        if ((0 < $timeInfoOrg['tm_isdst']) != (0 < $timeInfoNew['tm_isdst'])) {
-            // set the time again
+            // set the time
             $ret = $this->_time('set', $time, $format, $locale);
-            // if the day changed, set it back
-            if ($timeInfoOrg['tm_yday'] != $timeInfoNew['tm_yday']) {
-                // localtime() year date is zero indexed, add one
-                $this->setDayOfYear($timeInfoOrg['tm_yday'] + 1);
-            }
-        }
 
-        // end time zone juggling
-        date_default_timezone_set($tzOrig);
+            // if the dst has changed, perform workaround
+            $timeInfoNew = localtime($this->getTimestamp(), true);
+            if ((0 < $timeInfoOrg['tm_isdst']) != (0 < $timeInfoNew['tm_isdst'])) {
+                // set the time again
+                $ret = $this->_time('set', $time, $format, $locale);
+                // if the day changed, set it back
+                if ($timeInfoOrg['tm_yday'] != $timeInfoNew['tm_yday']) {
+                    // localtime() year date is zero indexed, add one
+                    $this->setDayOfYear($timeInfoOrg['tm_yday'] + 1);
+                }
+            }
+        } finally {
+            // end time zone juggling, also after an exception
+            date_default_timezone_set($tzOrig);
+        }
 
         // fluent
         return $ret;
@@ -2958,9 +2960,12 @@ class Zend_Date extends Zend_Date_DateObject
             self::$_options['format_type'] = 'iso';
         }
 
-        $date = $this->copyPart(self::DATE_MEDIUM, $locale);
-        $date->addTimestamp($this->getGmtOffset());
-        self::$_options['format_type'] = $orig;
+        try {
+            $date = $this->copyPart(self::DATE_MEDIUM, $locale);
+            $date->addTimestamp($this->getGmtOffset());
+        } finally {
+            self::$_options['format_type'] = $orig;
+        }
 
         return $date;
     }
@@ -3504,23 +3509,25 @@ class Zend_Date extends Zend_Date_DateObject
             $old = true;
         }
 
-        switch($calc) {
-            case 'set' :
-                $return = $this->set($date, $type, $locale);
-                break;
-            case 'add' :
-                $return = $this->add($date, $type, $locale);
-                break;
-            case 'sub' :
-                $return = $this->sub($date, $type, $locale);
-                break;
-            default :
-                $return = $this->compare($date, $type, $locale);
-                break;
-        }
-
-        if ($old) {
-            self::$_options['format_type'] = 'php';
+        try {
+            switch($calc) {
+                case 'set' :
+                    $return = $this->set($date, $type, $locale);
+                    break;
+                case 'add' :
+                    $return = $this->add($date, $type, $locale);
+                    break;
+                case 'sub' :
+                    $return = $this->sub($date, $type, $locale);
+                    break;
+                default :
+                    $return = $this->compare($date, $type, $locale);
+                    break;
+            }
+        } finally {
+            if ($old) {
+                self::$_options['format_type'] = 'php';
+            }
         }
 
         return $return;

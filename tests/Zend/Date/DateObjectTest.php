@@ -594,6 +594,133 @@ class Zend_Date_DateObjectTest extends PHPUnit_Framework_TestCase
         $this->assertSame('20050131', $date->date('Ymd', $date->mktime(0, 0, 0,  2,  0, 2005)));
     }
 
+    public static function provideHugeYears()
+    {
+        // year, month, day, timestamp in UTC
+        return array(
+            'last year of a 400 year cycle'  => array(2369, 12, 31, 12622694400),
+            'first year of a 400 year cycle' => array(2370, 1, 1, 12622780800),
+            'leap day'                       => array(2400, 2, 29, 13574563200),
+            '8 digits'                       => array(99999999, 3, 1, 3155633006342400),
+            '10 digits'                      => array(9999999999, 3, 1, 315569457806342400),
+            'before 1583, one cycle'         => array(1179, 3, 1, -24955862400),
+            'negative, 8 digits'             => array(-99999999, 3, 1, -3155822130672000),
+            'negative, 10 digits'            => array(-9999999999, 3, 1, -315576062130672000),
+        );
+    }
+
+    /**
+     * Years were counted one by one, 8 digits took seconds and 10 digits minutes
+     *
+     * @dataProvider provideHugeYears
+     */
+    public function testHugeYears($year, $month, $day, $timestamp)
+    {
+        if (PHP_INT_SIZE < 8 && abs($year) > 9999) {
+            $this->markTestSkipped('years and timestamps of this size are not exact on 32 bit');
+        }
+
+        $date = new Zend_Date_DateObjectTestHelper(0);
+        $this->assertSame($timestamp, $date->mktime(0, 0, 0, $month, $day, $year, true));
+
+        foreach (array($timestamp, (string) $timestamp) as $value) {
+            // integers and strings have the same cache id
+            $this->_cache->clean();
+            $parts = $date->getDateParts($value);
+            $this->assertSame(
+                array($value, $year, $month, (float) $day),
+                array($parts[0], $parts['year'], $parts['mon'], $parts['mday'])
+            );
+        }
+    }
+
+    public function testLastSecondOfHugeYear()
+    {
+        if (PHP_INT_SIZE < 8) {
+            $this->markTestSkipped('timestamps of this size are not exact on 32 bit');
+        }
+
+        // as a float, this number divided by the seconds of 400 years is rounded up to the next cycle
+        $date = new Zend_Date_DateObjectTestHelper(0);
+        $date->setTimezone('UTC');
+        $this->assertSame('400001969-12-31 23:59:59', $date->date('Y-m-d H:i:s', 12622780799999999));
+
+        // the same for the 64 years that are used to find out the offset, this is the first second of summer time
+        $date->setTimezone('Europe/Paris');
+        $this->assertSame('320008595-03-23 03:00:00', $date->date('Y-m-d H:i:s', 10098433711846800));
+        $this->assertSame('320008595-03-23 01:59:59', $date->date('Y-m-d H:i:s', 10098433711846799));
+
+        // exact as a float as well, e.g. from a decimal column, but not after adding another number to it
+        Zend_Date::setOptions(array('cache' => null));
+        $this->assertSame('320008595-03-23 03:00:00', $date->date('Y-m-d H:i:s', '10098433711846800.0'));
+        $date->setTimezone('UTC');
+        $expected = $date->date('Y-m-d H:i:s', -2000000000000332800);
+        $this->assertSame($expected, $date->date('Y-m-d H:i:s', '-2000000000000332800.0'));
+    }
+
+    public static function provideTimestampsOutOfRange()
+    {
+        return array(
+            array(str_repeat('9', 30)),
+            array('-' . str_repeat('9', 30)),
+            array(str_repeat('9', 400)),
+        );
+    }
+
+    /**
+     * @dataProvider provideTimestampsOutOfRange
+     */
+    public function testTimestampOutOfRangeThrowsException($timestamp)
+    {
+        $date = new Zend_Date($timestamp, Zend_Date::TIMESTAMP);
+        $this->assertSame($timestamp, $date->getTimestamp());
+
+        $this->setExpectedException('Zend_Date_Exception', 'is out of range');
+        $date->toString('yyyy');
+    }
+
+    public static function provideCallsThatSwitchFormatType()
+    {
+        return array(
+            array('addDay', array(1)),
+            array('getDate', array()),
+        );
+    }
+
+    /**
+     * @dataProvider provideCallsThatSwitchFormatType
+     */
+    public function testFormatTypeIsRestoredAfterException($method, $arguments)
+    {
+        $date = new Zend_Date(str_repeat('9', 30), Zend_Date::TIMESTAMP);
+        $previous = Zend_Date::setOptions();
+        Zend_Date::setOptions(array('format_type' => 'php'));
+        try {
+            call_user_func_array(array($date, $method), $arguments);
+            $this->fail('exception expected');
+        } catch (Zend_Date_Exception $e) {
+            $this->assertContains('is out of range', $e->getMessage());
+            $options = Zend_Date::setOptions();
+            $this->assertSame('php', $options['format_type']);
+        } finally {
+            Zend_Date::setOptions(array('format_type' => $previous['format_type']));
+        }
+    }
+
+    public function testSetTimeRestoresDefaultTimezoneAfterException()
+    {
+        $date = new Zend_Date(0, Zend_Date::TIMESTAMP);
+        $date->setTimezone('America/New_York');
+        foreach (array('foo', new Zend_Date(str_repeat('9', 30), Zend_Date::TIMESTAMP)) as $time) {
+            try {
+                $date->setTime($time);
+                $this->fail('exception expected');
+            } catch (Zend_Date_Exception $e) {
+                $this->assertSame('Europe/Paris', date_default_timezone_get());
+            }
+        }
+    }
+
     /**
      * Test for setTimezone()
      */
