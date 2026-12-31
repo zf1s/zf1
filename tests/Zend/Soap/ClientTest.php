@@ -20,10 +20,6 @@
  * @version    $Id$
  */
 
-if (!defined('PHPUnit_MAIN_METHOD')) {
-    define('PHPUnit_MAIN_METHOD', 'Zend_Soap_ClientTest::main');
-}
-
 /** Zend_Soap_Server */
 // require_once 'Zend/Soap/Server.php';
 
@@ -42,17 +38,6 @@ if (!defined('PHPUnit_MAIN_METHOD')) {
  */
 class Zend_Soap_ClientTest extends PHPUnit_Framework_TestCase
 {
-    /**
-     * Runs this test suite
-     *
-     * @return void
-     */
-    public static function main()
-    {
-        $suite  = new PHPUnit_Framework_TestSuite(__CLASS__);
-        $result = PHPUnit_TextUI_TestRunner::run($suite);
-    }
-
     public function setUp()
     {
         if (!extension_loaded('soap')) {
@@ -320,6 +305,10 @@ class Zend_Soap_ClientTest extends PHPUnit_Framework_TestCase
         );
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
     public function testGetLastRequest()
     {
         if (headers_sent()) {
@@ -350,6 +339,10 @@ class Zend_Soap_ClientTest extends PHPUnit_Framework_TestCase
         $this->assertEquals($client->getLastRequest(), $expectedRequest);
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
     public function testGetLastResponse()
     {
         if (headers_sent()) {
@@ -381,6 +374,10 @@ class Zend_Soap_ClientTest extends PHPUnit_Framework_TestCase
         $this->assertEquals($client->getLastResponse(), $expectedResponse);
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
     public function testCallInvoke()
     {
         if (headers_sent()) {
@@ -432,6 +429,10 @@ class Zend_Soap_ClientTest extends PHPUnit_Framework_TestCase
         $this->assertEquals($nonWsdlOptions, $client->getOptions());
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
     public function testSetInputHeaders()
     {
         if (headers_sent()) {
@@ -696,8 +697,4 @@ function Zend_Soap_Client_TestFunc5()
 function Zend_Soap_Client_TestFunc6()
 {
     return "string";
-}
-
-if (PHPUnit_MAIN_METHOD == 'Zend_Soap_ClientTest::main') {
-    Zend_Soap_ClientTest::main();
 }
