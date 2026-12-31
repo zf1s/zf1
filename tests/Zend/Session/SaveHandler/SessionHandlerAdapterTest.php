@@ -140,10 +140,7 @@ class Zend_Session_SaveHandler_SessionHandlerAdapterTest extends PHPUnit_Framewo
         $this->assertTrue(session_regenerate_id());
         $regeneratedId = session_id();
         $this->assertNotSame('zf1sUnknownSessionId0123456789ab', $regeneratedId);
-        // php 7.3 and 7.4 fail here for every callback save handler, they take each new id for a collision
-        if (PHP_VERSION_ID < 70300 || PHP_VERSION_ID >= 80000) {
-            $this->assertInternalType('string', session_create_id());
-        }
+        $this->assertInternalType('string', session_create_id());
         session_write_close();
         $this->assertSame('foo|s:3:"bar";', $handler->data[$regeneratedId]);
 
