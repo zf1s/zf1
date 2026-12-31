@@ -35,26 +35,31 @@ class Zend_Crypt_Math extends Zend_Crypt_Math_BigInteger
 {
 
     /**
-     * Generate a pseudorandom number within the given range.
-     * Will attempt to read from a systems RNG if it exists or else utilises
-     * a simple random character to maximum length process. Simplicity
-     * is a factor better left for development...
+     * Generate a cryptographically secure random number.
+     *
+     * If $maximum has less than four digits, it is an integer from $minimum to $maximum - 1. Otherwise it is
+     * a string of random digits, one digit shorter than $maximum, and $minimum is ignored.
      *
      * @param string|int $minimum
      * @param string|int $maximum
-     * @return string
+     * @return int|string|false false if there is no number to choose from, php 8 throws a ValueError instead
      */
     public function rand($minimum, $maximum)
     {
         if (strlen($maximum) < 4) {
-            return mt_rand($minimum, $maximum - 1);
+            $last = $maximum - 1;
+            if ((int) $minimum > (int) $last) {
+                // no number to choose from, let mt_rand() fail as before, random_int() would throw an Error on php 7
+                return mt_rand($minimum, $last);
+            }
+            return random_int($minimum, $last);
         }
         $rand = '';
         $i2 = strlen($maximum) - 1;
         for ($i = 1; $i < $i2; $i++) {
-            $rand .= mt_rand(0, 9);
+            $rand .= random_int(0, 9);
         }
-        $rand .= mt_rand(0, 9);
+        $rand .= random_int(0, 9);
         return $rand;
     }
 
