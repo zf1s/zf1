@@ -170,7 +170,7 @@ class Zend_Service_WindowsAzure_SessionHandler
 	                $this->_sessionContainerPartition,
 	                $id
 	            );
-	            return unserialize(base64_decode($sessionRecord->serializedData));
+	            return unserialize(base64_decode($sessionRecord->serializedData), array('allowed_classes' => false));
 	        }
 	        catch (Zend_Service_WindowsAzure_Exception $ex)
 	        {
@@ -184,7 +184,7 @@ class Zend_Service_WindowsAzure_SessionHandler
     				$this->_sessionContainer,
     				$this->_sessionContainerPartition . '/' . $id
     			);
-	            return unserialize(base64_decode($data));
+	            return unserialize(base64_decode($data), array('allowed_classes' => false));
 	        }
 	        catch (Zend_Service_WindowsAzure_Exception $ex)
 	        {

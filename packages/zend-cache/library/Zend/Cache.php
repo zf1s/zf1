@@ -196,6 +196,30 @@ abstract class Zend_Cache
     }
 
     /**
+     * Load a value that contains no objects, e.g. data of the library itself
+     *
+     * With the option automatic_serialization, $cache->load() would also create objects that somebody has planted
+     * in the stored data, and run their code.
+     *
+     * @param  Zend_Cache_Core $cache
+     * @param  string          $id    Cache id
+     * @return mixed|false Cached value
+     */
+    public static function loadWithoutObjects(Zend_Cache_Core $cache, $id)
+    {
+        // a class with its own load() may store values in another format or inside of an object, so do not interfere
+        $load = new ReflectionMethod($cache, 'load');
+        if (!in_array($load->class, array('Zend_Cache_Core', 'Zend_Cache_Frontend_File'))
+            || !$cache->getOption('automatic_serialization')
+        ) {
+            return $cache->load($id);
+        }
+
+        $data = $cache->load($id, false, true);
+        return $data === false ? false : unserialize($data, array('allowed_classes' => false));
+    }
+
+    /**
      * Throw an exception
      *
      * Note : for perf reasons, the "load" of Zend/Cache/Exception is dynamic

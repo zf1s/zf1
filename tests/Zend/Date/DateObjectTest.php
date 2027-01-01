@@ -689,6 +689,58 @@ class Zend_Date_DateObjectTest extends PHPUnit_Framework_TestCase
 
         $this->assertInstanceOf('Zend_Date', $date);
     }
+
+    public static function provideCachedCalls()
+    {
+        // method, arguments, name in the cache id, value to put into the cache, result with this value
+        return array(
+            array('mktime', array(0, 0, 0, 1, 1, 2100, true), 'mkTime', 123, 123),
+            array('getDateParts', array(4102444800), 'getDateParts', array('year' => 1), array('year' => 1)),
+            array('date', array('Y', 4102444800), 'date', 4133980800, '2101'),
+        );
+    }
+
+    /**
+     * @dataProvider provideCachedCalls
+     */
+    public function testCachedValuesAreReadWithoutCreatingObjects($method, $arguments, $name, $value, $expected)
+    {
+        $date = new Zend_Date_DateObjectTestHelper(0);
+        $this->_cache->clean(Zend_Cache::CLEANING_MODE_ALL);
+        call_user_func_array(array($date, $method), $arguments);
+        $ids = preg_grep("/^Zend_DateObject_{$name}_/", $this->_cache->getIds());
+        $this->assertCount(1, $ids);
+        $id = reset($ids);
+
+        $this->_cache->save(serialize($value), $id);
+        $this->assertSame($expected, call_user_func_array(array($date, $method), $arguments));
+
+        // in the value, and around it because this cache serializes every value once more
+        $planted = array(new Zend_Date_DateObjectTest_Planted());
+        Zend_Date_DateObjectTest_Planted::$created = 0;
+        foreach (array(serialize($planted), $planted) as $data) {
+            $this->assertTrue($this->_cache->save($data, $id));
+            try {
+                call_user_func_array(array($date, $method), $arguments);
+            } catch (Throwable $e) {
+                // not a usable value
+            }
+        }
+        $this->assertSame(0, Zend_Date_DateObjectTest_Planted::$created);
+    }
+}
+
+/**
+ * Planted into stored data, must never be created from it
+ */
+class Zend_Date_DateObjectTest_Planted
+{
+    public static $created = 0;
+
+    public function __wakeup()
+    {
+        self::$created++;
+    }
 }
 
 class Zend_Date_DateObjectTestHelper extends Zend_Date

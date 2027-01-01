@@ -79,7 +79,12 @@ class Zend_Cache_Frontend_Capture extends Zend_Cache_Core
             Zend_Cache::throwException('use of _flush() without a start()');
         }
         if ($this->_extension) {
-            $this->save(serialize(array($data, $this->_extension)), $id, $this->_tags);
+            $extension = $this->_extension;
+            if ($this->_backend instanceof Zend_Cache_Backend_Static) {
+                // needs a string, it does not create objects when it reads the array
+                $extension = (string) $extension;
+            }
+            $this->save(serialize(array($data, $extension)), $id, $this->_tags);
         } else {
             $this->save($data, $id, $this->_tags);
         }

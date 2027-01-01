@@ -117,6 +117,7 @@ class Zend_Cache_StaticBackendTest extends Zend_Cache_CommonBackendTest {
     {
         $res = $this->_instance->save(serialize(array('data to cache', 'xml')), bin2hex('/foo2'));
         $this->assertTrue($this->_instance->test(bin2hex('/foo2')));
+        $this->assertSame('data to cache', file_get_contents($this->_cache_dir . '/foo2.xml'));
         unlink($this->_instance->getOption('public_dir') . '/foo2.xml');
     }
 
@@ -343,4 +344,94 @@ class Zend_Cache_StaticBackendTest extends Zend_Cache_CommonBackendTest {
         }
     }
 
+    public function testSaveDoesNotCreateObjects()
+    {
+        $planted = new Zend_Cache_StaticBackendTest_Planted();
+        Zend_Cache_StaticBackendTest_Planted::$created = 0;
+        try {
+            $this->_instance->save(serialize(array('content', $planted)), bin2hex('/planted'));
+        } catch (Throwable $e) {
+            // an object is no valid extension, a warning on php 7
+        }
+
+        // without an id, the content is taken from an array
+        $_SERVER['REQUEST_URI'] = '';
+        $this->assertTrue($this->_instance->save(serialize(array('data' => 'content', 'planted' => $planted)), ''));
+        $this->assertSame('content', file_get_contents($this->_cache_dir . '/index.html'));
+
+        $this->assertSame(0, Zend_Cache_StaticBackendTest_Planted::$created);
+    }
+
+    public function testTagCacheIsReadWithoutCreatingObjects()
+    {
+        // method, arguments, whether /feed.xml exists afterwards
+        $calls = array(
+            array('test', array(bin2hex('/feed')), true),
+            array('save', array('content', bin2hex('/other')), true),
+            array('remove', array('/feed'), false),
+            array('clean', array(), false),
+            array('clean', array(Zend_Cache::CLEANING_MODE_MATCHING_TAG, array('tag5')), false),
+            array('clean', array(Zend_Cache::CLEANING_MODE_NOT_MATCHING_TAG, array('tag6')), false),
+        );
+        foreach ($calls as $i => $call) {
+            list($method, $arguments, $exists) = $call;
+            $message = "$method(), call $i";
+            $this->_instance->save(serialize(array('<a/>', 'xml')), bin2hex('/feed'), array('tag5'));
+            $tagged = $this->_innerCache->load(Zend_Cache_Backend_Static::INNER_CACHE_NAME);
+            $tagged['/feed']['planted'] = new Zend_Cache_StaticBackendTest_Planted();
+            $this->_innerCache->save($tagged, Zend_Cache_Backend_Static::INNER_CACHE_NAME);
+            Zend_Cache_StaticBackendTest_Planted::$created = 0;
+
+            $backend = new Zend_Cache_Backend_Static(array(
+                'public_dir' => $this->_cache_dir,
+                'tag_cache'  => $this->_innerCache,
+            ));
+            $this->assertNotEmpty(call_user_func_array(array($backend, $method), $arguments), $message);
+            // the extension of this file is only known from the tag cache
+            $this->assertSame($exists, file_exists($this->_cache_dir . '/feed.xml'), $message);
+            $this->assertSame(0, Zend_Cache_StaticBackendTest_Planted::$created, $message);
+            if ($method === 'save') {
+                $tagged = $this->_innerCache->load(Zend_Cache_Backend_Static::INNER_CACHE_NAME);
+                $this->assertArrayHasKey('/feed', $tagged);
+                $this->assertArrayHasKey('/other', $tagged);
+            }
+        }
+    }
+
+    public function testCaptureAcceptsStringableObjectAsExtension()
+    {
+        $cache = new Zend_Cache_Frontend_Capture();
+        $cache->setBackend($this->_instance);
+        $cache->start(bin2hex('/captured'), array(), new Zend_Cache_StaticBackendTest_Planted());
+        echo 'content';
+        ob_end_clean();
+
+        $this->assertSame('content', file_get_contents($this->_cache_dir . '/captured.xml'));
+
+        // other backends store it unchanged
+        $extension = new Zend_Cache_StaticBackendTest_Planted();
+        $cache->setBackend($this->_innerCache->getBackend());
+        $cache->start('captured', array(), $extension);
+        echo 'content';
+        ob_end_clean();
+        $this->assertSame(serialize(array('content', $extension)), $cache->load('captured'));
+    }
+}
+
+/**
+ * Planted into stored data, must never be created from it
+ */
+class Zend_Cache_StaticBackendTest_Planted
+{
+    public static $created = 0;
+
+    public function __wakeup()
+    {
+        self::$created++;
+    }
+
+    public function __toString()
+    {
+        return 'xml';
+    }
 }

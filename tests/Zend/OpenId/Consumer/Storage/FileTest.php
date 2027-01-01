@@ -302,4 +302,59 @@ class Zend_OpenId_Consumer_Storage_FileTest extends PHPUnit_Framework_TestCase
         $this->assertTrue( $storage->isUniqueNonce(self::SERVER2, '1') );
         $storage->purgeNonces();
     }
+
+    public function testNoObjectsAreCreatedFromStoredData()
+    {
+        $dir     = $this->_tmpDir . '/planted_' . uniqid();
+        $storage = new Zend_OpenId_Consumer_Storage_File($dir);
+        $expires = time() + 600;
+        $this->assertTrue($storage->addAssociation(self::URL, self::HANDLE, self::MAC_FUNC, self::SECRET, $expires));
+        $this->assertTrue($storage->addDiscoveryInfo(self::ID, self::REAL_ID, self::SERVER, self::VERSION, $expires));
+        $this->assertGreaterThanOrEqual(2, $this->_plantObjects($dir));
+
+        // stored data is still read as before
+        $this->assertTrue($storage->getAssociation(self::URL, $handle, $macFunc, $secret, $e));
+        $this->assertSame(array(self::HANDLE, self::MAC_FUNC, self::SECRET, $expires), array($handle, $macFunc, $secret, $e));
+        $this->assertTrue($storage->getAssociationByHandle(self::HANDLE, $url, $macFunc, $secret, $e));
+        $this->assertSame(self::URL, $url);
+        $this->assertTrue($storage->getDiscoveryInfo(self::ID, $realId, $server, $version, $e));
+        $this->assertSame(array(self::REAL_ID, self::SERVER), array($realId, $server));
+        $this->assertTrue($storage->delAssociation(self::URL));
+        $this->assertTrue($storage->delDiscoveryInfo(self::ID));
+
+        $this->assertSame(0, Zend_OpenId_Consumer_Storage_FileTest_Planted::$created);
+        array_map('unlink', glob($dir . '/*'));
+        rmdir($dir);
+    }
+
+    /**
+     * Append an object to the data of each file in the storage
+     */
+    private function _plantObjects($dir)
+    {
+        $planted = 0;
+        foreach (glob($dir . '/*') as $file) {
+            $data = @unserialize(file_get_contents($file));
+            if (is_array($data)) {
+                $data[] = new Zend_OpenId_Consumer_Storage_FileTest_Planted();
+                file_put_contents($file, serialize($data));
+                $planted++;
+            }
+        }
+        Zend_OpenId_Consumer_Storage_FileTest_Planted::$created = 0;
+        return $planted;
+    }
+}
+
+/**
+ * Planted into stored data, must never be created from it
+ */
+class Zend_OpenId_Consumer_Storage_FileTest_Planted
+{
+    public static $created = 0;
+
+    public function __wakeup()
+    {
+        self::$created++;
+    }
 }

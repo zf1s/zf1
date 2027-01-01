@@ -574,6 +574,49 @@ class Zend_Search_Lucene_LuceneTest extends PHPUnit_Framework_TestCase
 
         $this->_clearDirectory(dirname(__FILE__) . '/_index/_files');
     }
+
+    public function testNoObjectsAreCreatedFromStoredTermDictionaryIndex()
+    {
+        $dir   = dirname(__FILE__) . '/_index/_files';
+        $index = Zend_Search_Lucene::create($dir);
+        $document = new Zend_Search_Lucene_Document();
+        $document->addField(Zend_Search_Lucene_Field::Text('title', 'planted'));
+        $index->addDocument($document);
+        $index->commit();
+        // writes the .sti file
+        $this->assertTrue($index->hasTerm(new Zend_Search_Lucene_Index_Term('planted', 'title')));
+        unset($index);
+
+        $files = glob($dir . '/*.sti');
+        $this->assertCount(1, $files);
+        $data   = unserialize(file_get_contents($files[0]));
+        $data[] = new Zend_Search_Lucene_LuceneTest_Planted();
+        file_put_contents($files[0], serialize($data));
+        Zend_Search_Lucene_LuceneTest_Planted::$created = 0;
+
+        $index = Zend_Search_Lucene::open($dir);
+        $this->assertTrue($index->hasTerm(new Zend_Search_Lucene_Index_Term('planted', 'title')));
+        $this->assertFalse($index->hasTerm(new Zend_Search_Lucene_Index_Term('missing', 'title')));
+        $this->assertSame(0, Zend_Search_Lucene_LuceneTest_Planted::$created);
+        // the file was used, it would have been written again otherwise
+        $this->assertSame(serialize($data), file_get_contents($files[0]));
+        unset($index);
+
+        $this->_clearDirectory($dir);
+    }
+}
+
+/**
+ * Planted into stored data, must never be created from it
+ */
+class Zend_Search_Lucene_LuceneTest_Planted
+{
+    public static $created = 0;
+
+    public function __wakeup()
+    {
+        self::$created++;
+    }
 }
 
 if (PHPUnit_MAIN_METHOD == 'Zend_Search_Lucene_LuceneTest::main') {
