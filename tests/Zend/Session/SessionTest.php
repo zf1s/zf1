@@ -184,6 +184,16 @@ class Zend_SessionTest extends PHPUnit_Framework_TestCase
         Zend_Session::setOptions(array('save_path' => '/tmp'));
     }
 
+    public function testStrictModeCanBeSetWithSetOptions()
+    {
+        $strictMode = ini_get('session.use_strict_mode');
+        foreach (array('1', '0') as $value) {
+            Zend_Session::setOptions(array('use_strict_mode' => $value));
+            $this->assertSame($value, ini_get('session.use_strict_mode'));
+        }
+        ini_set('session.use_strict_mode', $strictMode);
+    }
+
     /**
      * test for initialisation without parameter; expect instance
      *

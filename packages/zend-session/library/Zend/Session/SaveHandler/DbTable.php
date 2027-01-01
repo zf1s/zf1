@@ -51,7 +51,7 @@
  */
 class Zend_Session_SaveHandler_DbTable
     extends Zend_Db_Table_Abstract
-    implements Zend_Session_SaveHandler_Interface
+    implements Zend_Session_SaveHandler_Interface, Zend_Session_SaveHandler_StrictModeInterface
 {
     const PRIMARY_ASSIGNMENT                   = 'primaryAssignment';
     const PRIMARY_ASSIGNMENT_SESSION_SAVE_PATH = 'sessionSavePath';
@@ -330,6 +330,33 @@ class Zend_Session_SaveHandler_DbTable
     }
 
     /**
+     * Whether a session with this id is stored and not expired, also if it has no data
+     *
+     * A subclass with its own read() has to override this method as well, otherwise it is not used,
+     * see Zend_Session_SaveHandler_SessionHandlerAdapter.
+     *
+     * @param string $id
+     * @return boolean
+     */
+    public function isKnownSessionId($id)
+    {
+        $rows = call_user_func_array(array(&$this, 'find'), $this->_getPrimary($id));
+
+        if (!count($rows)) {
+            return false;
+        }
+
+        if ($this->_getExpirationTime($rows->current()) > time()) {
+            return true;
+        }
+
+        // php does not read a session with a rejected id, so read() cannot remove the expired data
+        $this->destroy($id);
+
+        return false;
+    }
+
+    /**
      * Write session data
      *
      * @param string $id
@@ -369,13 +396,9 @@ class Zend_Session_SaveHandler_DbTable
      */
     public function destroy($id)
     {
-        $return = false;
-
-        if ($this->delete($this->_getPrimary($id, self::PRIMARY_TYPE_WHERECLAUSE))) {
-            $return = true;
-        }
-
-        return $return;
+        // 0 deleted rows are no failure: a new session is not stored before the end of the request.
+        // With false, session_regenerate_id(true) would close the session, and its data would be lost.
+        return $this->delete($this->_getPrimary($id, self::PRIMARY_TYPE_WHERECLAUSE)) !== false;
     }
 
     /**
